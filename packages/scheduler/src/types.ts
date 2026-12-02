@@ -1,0 +1,279 @@
+/**
+ * Domain types for the scheduler.
+ *
+ * Time: every instant is a `Minute` — wall-clock minutes since 1970-01-01 00:00,
+ * computed as if the local time were UTC. This keeps arithmetic free of time zones
+ * and DST (the base works on local wall-clock time only). See time.ts.
+ */
+
+export type Minute = number;
+/** "HH:mm" */
+export type ClockTime = string;
+/** "YYYY-MM-DD" */
+export type DateStr = string;
+
+export interface Platoon {
+  id: string;
+  name: string;
+  /** hex background colour used in the printed schedule */
+  color?: string;
+  /** counted in the "who is free" view */
+  countInAvailability: boolean;
+  /**
+   * May the solver auto-assign soldiers of this platoon?
+   * Defaults to `countInAvailability` (HQ platoons such as מפלג/חמל/חפק are manual-only).
+   */
+  autoAssign?: boolean;
+}
+
+export type CommanderLevel = 0 | 1 | 2;
+
+export interface Soldier {
+  id: string;
+  firstName: string;
+  lastName: string;
+  platoonId: string;
+  /** 0 = fighter, 1 = commander, 2 = officer */
+  commanderLevel: CommanderLevel;
+  isDriver: boolean;
+  qualifications: string[];
+  active: boolean;
+  phone?: string;
+}
+
+export interface TimeWindow {
+  from: ClockTime;
+  to: ClockTime;
+}
+
+export interface QualificationRequirement {
+  tag: string;
+  count: number;
+}
+
+export interface Task {
+  id: string;
+  name: string;
+  color?: string;
+  shiftDurationMin: number;
+  firstShiftStart: ClockTime;
+  /** Task active only in part of the day (may cross midnight). */
+  activeWindow?: TimeWindow;
+  /** 0 = Sunday … 6 = Saturday, by the shift's schedule day. Empty/undefined = every day. */
+  activeDays?: number[];
+  /** exact number of soldiers, commanders included */
+  requiredSoldiers: number;
+  requiredCommanders: number;
+  /** minimum level that counts as a commander for this task (default 1) */
+  minCommanderLevel?: 1 | 2;
+  requiredDrivers: number;
+  requiredQualifications?: QualificationRequirement[];
+  /** minimal rest after a shift; default Settings.defaultMinRestMin */
+  restAfterMin?: number;
+  showInPrint: boolean;
+  /** empty/undefined = all platoons */
+  allowedPlatoons?: string[];
+  /** same crew for every shift of the task in one schedule day; no rest between them */
+  sameCrewAllDay?: boolean;
+  /** 1 = normal, 1.5 = hard; used for load fairness */
+  difficultyWeight: number;
+  order: number;
+  /** temporarily disabled (no shifts generated) */
+  disabled?: boolean;
+}
+
+export interface Shift {
+  id: string;
+  taskId: string;
+  start: Minute;
+  end: Minute;
+  /** schedule day the shift belongs to (days start at Settings.dayStart) */
+  day: DateStr;
+}
+
+export type AvailabilityKind = 'home' | 'leave' | 'sick' | 'course' | 'other';
+
+export interface Availability {
+  id: string;
+  soldierId: string;
+  from: Minute;
+  to: Minute;
+  kind: AvailabilityKind;
+  note?: string;
+}
+
+export type ConstraintType =
+  | 'cannot_task'
+  | 'cannot_time'
+  | 'only_task'
+  | 'max_shifts_per_day'
+  | 'no_night'
+  | 'pair_together'
+  | 'pair_apart'
+  | 'min_rest'
+  | 'custom';
+
+export interface Constraint {
+  id: string;
+  /** soldier the constraint applies to; if omitted it applies to a group (platoon / level / everyone) */
+  soldierId?: string;
+  platoonId?: string;
+  /** group selector: applies to soldiers whose commanderLevel >= this */
+  minCommanderLevel?: number;
+  type: ConstraintType;
+  taskIds?: string[];
+  dateRange?: { from: DateStr; to: DateStr };
+  timeWindow?: TimeWindow;
+  value?: number;
+  otherSoldierId?: string;
+  hard: boolean;
+  source: 'manual' | 'ai';
+  originalText?: string;
+}
+
+export type Role = 'commander' | 'driver' | 'soldier';
+
+export interface Assignment {
+  id: string;
+  shiftId: string;
+  soldierId: string;
+  role: Role;
+  locked: boolean;
+  note?: string;
+  /** partial coverage inside the shift ("עד 18:00 ואז ...") */
+  from?: Minute;
+  to?: Minute;
+}
+
+export interface Settings {
+  dayStart: ClockTime;
+  displaySlotMin: number;
+  availabilityCountTaskId?: string;
+  leaveTime: ClockTime;
+  returnTime: ClockTime;
+  earliestShiftAfterReturn: ClockTime;
+  preLeaveSleepWindow: TimeWindow;
+  /** days (0-6) published together as one schedule, e.g. [5, 6] = Friday+Saturday */
+  weekendCombinedDays: number[];
+  /** hard minimum rest when a task has no restAfterMin */
+  defaultMinRestMin: number;
+  /** soft rest target used by the objective */
+  targetRestMin: number;
+  /** night window for load weighting and `no_night` constraints */
+  nightWindow: TimeWindow;
+  /** multiplier of task difficulty for minutes inside the night window */
+  nightWeight: number;
+  weights: ObjectiveWeights;
+}
+
+export interface ObjectiveWeights {
+  /** per hour of the shortest rest gap (maximised) */
+  minRest: number;
+  /** per (target - gap)² in hours² */
+  restShortfall: number;
+  /** per unit of standard deviation of weighted hours per day on base */
+  fairness: number;
+  /** per broken soft constraint */
+  softConstraint: number;
+  /** per shift breaking the quiet night before leaving home */
+  preLeaveRest: number;
+  /** per changed assignment vs the previously published schedule */
+  continuity: number;
+  /** per unfilled seat (keeps partial solutions as full as possible) */
+  unfilled: number;
+}
+
+export interface Period {
+  from: Minute;
+  to: Minute;
+  /** schedule days covered */
+  days: DateStr[];
+}
+
+export type Severity = 'error' | 'warning' | 'info';
+
+export type ViolationCode =
+  | 'UNDERSTAFFED'
+  | 'OVERSTAFFED'
+  | 'NO_COMMANDER'
+  | 'NO_DRIVER'
+  | 'NO_QUALIFICATION'
+  | 'DOUBLE_BOOKED'
+  | 'UNAVAILABLE'
+  | 'CONSTRAINT_BROKEN'
+  | 'REST_TOO_SHORT'
+  | 'PRE_LEAVE_REST'
+  | 'SOFT_PREF_BROKEN';
+
+export interface Violation {
+  code: ViolationCode;
+  severity: Severity;
+  message: string;
+  shiftIds: string[];
+  soldierIds: string[];
+  constraintId?: string;
+}
+
+export interface SchedulingData {
+  platoons: Platoon[];
+  soldiers: Soldier[];
+  tasks: Task[];
+  availability: Availability[];
+  constraints: Constraint[];
+  settings: Settings;
+}
+
+export interface SolveInput extends SchedulingData {
+  period: Period;
+  /**
+   * All shifts the assignments refer to: the period's shifts and history shifts.
+   * If omitted, shifts are generated for the period (history assignments then need `historyShifts`).
+   */
+  shifts?: Shift[];
+  /** shifts of earlier (already published) schedules, used for rest and fairness */
+  historyShifts?: Shift[];
+  /**
+   * Existing assignments: history (before the period), locked ones in the period (kept as is),
+   * and unlocked ones in the period (the previously published version, for continuity).
+   */
+  assignments: Assignment[];
+}
+
+export interface SolveOptions {
+  seed?: number;
+  /** safety cap on wall-clock time; default 5000 */
+  timeLimitMs?: number;
+  /** local-search iterations; with a fixed seed the result is deterministic if this limit is reached first */
+  maxIterations?: number;
+}
+
+export interface UnfilledSeat {
+  shiftIds: string[];
+  taskId: string;
+  kind: SeatKind;
+  tag?: string;
+  message: string;
+}
+
+export type SeatKind = 'commander' | 'driver' | 'qualification' | 'general';
+
+export interface Score {
+  total: number;
+  minRestMin: number | null;
+  restShortfall: number;
+  fairnessStd: number;
+  softBroken: number;
+  preLeaveBroken: number;
+  changes: number;
+  unfilled: number;
+}
+
+export interface SolveResult {
+  /** all assignments of the period (locked + new); history is not repeated */
+  assignments: Assignment[];
+  shifts: Shift[];
+  score: Score;
+  violations: Violation[];
+  unfilled: UnfilledSeat[];
+  stats: { iterations: number; elapsedMs: number };
+}

@@ -1,0 +1,889 @@
+/**
+ * The scheduler: greedy construction followed by simulated-annealing local search.
+ *
+ * Hard rules are never broken by the solver: every move is checked with `fits` and
+ * rejected if it would break one. Seats that cannot be filled legally stay empty and
+ * are reported in `unfilled` with the reason.
+ */
+import { buildContext, pairPartner, soldierHardMinRest, type Context } from './context';
+import { Rng } from './rng';
+import {
+  autoAssignable,
+  daysOnBase,
+  inDateRange,
+  minCommanderLevel,
+  requiredRestAfter,
+  shiftBreaksConstraint,
+  weightedHours,
+} from './rules';
+import { generateShifts } from './shifts';
+import { formatRange, overlaps } from './time';
+import type {
+  Assignment,
+  Constraint,
+  Role,
+  Score,
+  SeatKind,
+  Shift,
+  Soldier,
+  SolveInput,
+  SolveOptions,
+  SolveResult,
+  Task,
+  UnfilledSeat,
+} from './types';
+import { validate } from './validate';
+
+interface Seat {
+  kind: SeatKind;
+  tag?: string;
+}
+
+interface Unit {
+  idx: number;
+  task: Task;
+  shifts: Shift[];
+  start: number;
+  end: number;
+  crewKey: string | null;
+  hours: number;
+  shiftsPerDay: Map<string, number>;
+  seats: Seat[];
+  /** soldier index per seat, -1 = empty */
+  occ: number[];
+  /** seats taken by locked assignments (not movable) */
+  fixedSeat: boolean[];
+  /** soldiers locked into this unit (with or without a seat) */
+  locked: Set<number>;
+}
+
+interface Item {
+  from: number;
+  to: number;
+  restAfter: number;
+  crewKey: string | null;
+  inPeriod: boolean;
+  hours: number;
+  day: string;
+  taskId: string;
+  shiftCount: number;
+}
+
+interface Stats {
+  minGap: number; // minutes, Infinity if no gaps
+  shortfall: number;
+  load: number;
+  soft: number;
+  pre: number;
+  changes: number;
+}
+
+const ROLE_OF: Record<SeatKind, Role> = { commander: 'commander', driver: 'driver', qualification: 'soldier', general: 'soldier' };
+
+export function solve(input: SolveInput, options: SolveOptions = {}): SolveResult {
+  const started = Date.now();
+  const seed = options.seed ?? 1;
+  const timeLimit = options.timeLimitMs ?? 5000;
+  const maxIter = options.maxIterations ?? 400_000;
+  const rng = new Rng(seed);
+  const { settings, period } = input;
+  const W = settings.weights;
+
+  // ---------- shifts ----------
+  const periodShifts = (input.shifts ?? generateShifts(input.tasks, period.from, period.to, settings)).filter(
+    (s) => s.start >= period.from && s.start < period.to,
+  );
+  const periodIds = new Set(periodShifts.map((s) => s.id));
+  const otherShifts = [...(input.historyShifts ?? []), ...(input.shifts ?? [])].filter((s) => !periodIds.has(s.id));
+  const allShifts = dedupe([...periodShifts, ...otherShifts]);
+  const ctx = buildContext(input, allShifts);
+
+  // ---------- soldiers ----------
+  const soldiers = input.soldiers;
+  const N = soldiers.length;
+  const sIndex = new Map(soldiers.map((s, i) => [s.id, i]));
+  const canAuto = soldiers.map((s) => autoAssignable(s, ctx.platoonAuto));
+  const hardMinRest = soldiers.map((s) => soldierHardMinRest(ctx, s.id));
+
+  // ---------- assignments: fixed vs previous ----------
+  const fixedItems: Item[][] = soldiers.map(() => []);
+  const lockedByShift = new Map<string, Assignment[]>();
+  const prevByShift = new Map<string, Set<number>>();
+  const lockedOut: Assignment[] = [];
+  for (const a of input.assignments) {
+    const si = sIndex.get(a.soldierId);
+    const shift = ctx.shifts.get(a.shiftId);
+    if (si === undefined || !shift) continue;
+    const task = ctx.tasks.get(shift.taskId);
+    if (!task) continue;
+    const inPeriod = periodIds.has(shift.id);
+    if (inPeriod && !a.locked) {
+      const set = prevByShift.get(shift.id) ?? new Set<number>();
+      set.add(si);
+      prevByShift.set(shift.id, set);
+      continue;
+    }
+    const from = a.from ?? shift.start;
+    const to = a.to ?? shift.end;
+    fixedItems[si].push({
+      from,
+      to,
+      restAfter: requiredRestAfter(task, settings, hardMinRest[si]),
+      crewKey: task.sameCrewAllDay ? `${task.id}|${shift.day}` : null,
+      inPeriod,
+      hours: weightedHours(task, from, to, settings),
+      day: shift.day,
+      taskId: task.id,
+      shiftCount: 1,
+    });
+    if (inPeriod) {
+      lockedOut.push(a);
+      const l = lockedByShift.get(shift.id) ?? [];
+      l.push(a);
+      lockedByShift.set(shift.id, l);
+    }
+  }
+
+  // ---------- units ----------
+  const units: Unit[] = [];
+  const groups = new Map<string, Shift[]>();
+  for (const s of periodShifts) {
+    const task = ctx.tasks.get(s.taskId)!;
+    const blockKey = `${task.id}|${s.day}`;
+    const key = task.sameCrewAllDay ? blockKey : s.id;
+    const g = groups.get(key) ?? [];
+    g.push(s);
+    groups.set(key, g);
+  }
+  for (const [, g] of groups) {
+    // a same-crew block with locked/partial assignments is split into single shifts
+    const split = g.length > 1 && g.some((s) => lockedByShift.has(s.id));
+    for (const part of split ? g.map((s) => [s]) : [g]) units.push(makeUnit(units.length, part));
+  }
+
+  function makeUnit(idx: number, shifts: Shift[]): Unit {
+    shifts.sort((a, b) => a.start - b.start);
+    const task = ctx.tasks.get(shifts[0].taskId)!;
+    const seats: Seat[] = [];
+    for (let i = 0; i < task.requiredCommanders; i++) seats.push({ kind: 'commander' });
+    for (let i = 0; i < task.requiredDrivers; i++) seats.push({ kind: 'driver' });
+    for (const q of task.requiredQualifications ?? []) for (let i = 0; i < q.count; i++) seats.push({ kind: 'qualification', tag: q.tag });
+    while (seats.length < task.requiredSoldiers) seats.push({ kind: 'general' });
+    const perDay = new Map<string, number>();
+    for (const s of shifts) perDay.set(s.day, (perDay.get(s.day) ?? 0) + 1);
+    const unit: Unit = {
+      idx,
+      task,
+      shifts,
+      start: shifts[0].start,
+      end: shifts[shifts.length - 1].end,
+      crewKey: task.sameCrewAllDay ? `${task.id}|${shifts[0].day}` : null,
+      hours: shifts.reduce((acc, s) => acc + weightedHours(task, s.start, s.end, settings), 0),
+      shiftsPerDay: perDay,
+      seats,
+      occ: seats.map(() => -1),
+      fixedSeat: seats.map(() => false),
+      locked: new Set(),
+    };
+    // seat the locked soldiers (single-shift units only, see split above)
+    const locked = shifts.flatMap((s) => lockedByShift.get(s.id) ?? []);
+    if (locked.length) {
+      const len = unit.end - unit.start;
+      const cover = locked
+        .map((a) => ({ si: sIndex.get(a.soldierId)!, frac: ((a.to ?? unit.end) - (a.from ?? unit.start)) / len }))
+        .sort((a, b) => b.frac - a.frac);
+      for (const c of cover) unit.locked.add(c.si);
+      const seatsUsed = Math.round(cover.reduce((acc, c) => acc + c.frac, 0));
+      const holders = cover.slice(0, seatsUsed).map((c) => c.si);
+      // special seats first, preferring holders that fit fewer special kinds
+      const order = seats.map((_, i) => i).sort((a, b) => kindRank(seats[a].kind) - kindRank(seats[b].kind));
+      const pool = new Set(holders);
+      for (const k of order) {
+        const cands = [...pool].filter((si) => acceptsSeat(si, unit, seats[k]));
+        if (!cands.length) continue;
+        cands.sort((a, b) => specialCount(a, unit) - specialCount(b, unit));
+        unit.occ[k] = cands[0];
+        unit.fixedSeat[k] = true;
+        pool.delete(cands[0]);
+      }
+    }
+    return unit;
+  }
+
+  function kindRank(k: SeatKind): number {
+    return k === 'qualification' ? 0 : k === 'driver' ? 1 : k === 'commander' ? 2 : 3;
+  }
+  function acceptsSeat(si: number, unit: Unit, seat: Seat): boolean {
+    const s = soldiers[si];
+    switch (seat.kind) {
+      case 'commander':
+        return s.commanderLevel >= minCommanderLevel(unit.task);
+      case 'driver':
+        return s.isDriver;
+      case 'qualification':
+        return s.qualifications.includes(seat.tag!);
+      default:
+        return true;
+    }
+  }
+  function specialCount(si: number, unit: Unit): number {
+    return unit.seats.filter((seat) => seat.kind !== 'general' && acceptsSeat(si, unit, seat)).length;
+  }
+
+  const U = units.length;
+  const unitsOfShift = new Map<string, number>();
+  for (const u of units) for (const s of u.shifts) unitsOfShift.set(s.id, u.idx);
+
+  // ---------- static eligibility and static costs ----------
+  const elig: Uint8Array[] = units.map(() => new Uint8Array(N));
+  const softStatic: Uint16Array[] = units.map(() => new Uint16Array(N));
+  const preStatic: Uint8Array[] = units.map(() => new Uint8Array(N));
+  const staticReason: Uint8Array[] = units.map(() => new Uint8Array(N)); // 0 ok, 1 inactive/manual, 2 unavailable, 3 constraint
+  for (const u of units) {
+    for (let si = 0; si < N; si++) {
+      const s = soldiers[si];
+      let reason = 0;
+      if (!canAuto[si] || u.locked.has(si)) reason = 1;
+      else if (u.task.allowedPlatoons?.length && !u.task.allowedPlatoons.includes(s.platoonId)) reason = 3;
+      else if ((ctx.blocked.get(s.id) ?? []).some((b) => overlaps(b.from, b.to, u.start, u.end))) reason = 2;
+      else {
+        const cons = ctx.constraints.get(s.id)!;
+        for (const c of cons.perShift) {
+          const broken = u.shifts.filter((sh) => shiftBreaksConstraint(c, sh, settings)).length;
+          if (!broken) continue;
+          if (c.hard) {
+            reason = 3;
+            break;
+          }
+          softStatic[u.idx][si] += broken;
+        }
+      }
+      staticReason[u.idx][si] = reason;
+      elig[u.idx][si] = reason === 0 ? 1 : 0;
+      if (reason === 0) {
+        const pre = (ctx.preLeave.get(s.id) ?? []).filter((w) => u.shifts.some((sh) => overlaps(w.from, w.to, sh.start, sh.end))).length;
+        preStatic[u.idx][si] = pre;
+      }
+    }
+  }
+  // candidates per unit per seat kind
+  const seatCands: number[][][] = units.map((u) =>
+    u.seats.map((seat) => {
+      const out: number[] = [];
+      for (let si = 0; si < N; si++) if (elig[u.idx][si] && acceptsSeat(si, u, seat)) out.push(si);
+      return out;
+    }),
+  );
+
+  // ---------- dynamic state ----------
+  const memberUnits: Set<number>[] = soldiers.map(() => new Set());
+  const unitRest = (u: Unit, si: number) => requiredRestAfter(u.task, settings, hardMinRest[si]);
+
+  const prevUnits: Set<number>[] = soldiers.map(() => new Set());
+  for (const [shiftId, set] of prevByShift) {
+    const ui = unitsOfShift.get(shiftId);
+    if (ui === undefined) continue;
+    for (const si of set) prevUnits[si].add(ui);
+  }
+
+  const maxPerDayCons: Constraint[][] = soldiers.map((s) => ctx.constraints.get(s.id)!.maxPerDay);
+  const pairCons: Constraint[][] = soldiers.map((s) => ctx.constraints.get(s.id)!.pairs);
+  const softMinRest: Constraint[][] = soldiers.map((s) => ctx.constraints.get(s.id)!.minRest.filter((c) => !c.hard));
+  // soldiers whose stats depend on soldier i (pair owners)
+  const dependents: number[][] = soldiers.map(() => []);
+  for (let si = 0; si < N; si++) {
+    for (const c of pairCons[si]) {
+      if (c.soldierId !== soldiers[si].id) continue;
+      const pi = sIndex.get(c.otherSoldierId!);
+      if (pi !== undefined) dependents[pi].push(si);
+    }
+  }
+
+  function inUnit(si: number, u: Unit): boolean {
+    return memberUnits[si].has(u.idx) || u.locked.has(si);
+  }
+
+  function unitItem(u: Unit, si: number): Item {
+    return {
+      from: u.start,
+      to: u.end,
+      restAfter: unitRest(u, si),
+      crewKey: u.crewKey,
+      inPeriod: true,
+      hours: u.hours,
+      day: u.shifts[0].day,
+      taskId: u.task.id,
+      shiftCount: u.shifts.length,
+    };
+  }
+
+  /** Can soldier `si` legally join unit `u` given the current state (it is not in `u`)? */
+  function fits(si: number, u: Unit): boolean {
+    if (!elig[u.idx][si]) return false;
+    const restU = unitRest(u, si);
+    const check = (x: { from: number; to: number; restAfter: number; crewKey: string | null }) => {
+      if (x.crewKey && x.crewKey === u.crewKey) return !overlaps(x.from, x.to, u.start, u.end);
+      if (x.to <= u.start) return u.start - x.to >= x.restAfter;
+      if (u.end <= x.from) return x.from - u.end >= restU;
+      return false;
+    };
+    for (const x of fixedItems[si]) if (!check(x)) return false;
+    for (const ui of memberUnits[si]) {
+      const o = units[ui];
+      if (!check({ from: o.start, to: o.end, restAfter: unitRest(o, si), crewKey: o.crewKey })) return false;
+    }
+    for (const c of maxPerDayCons[si]) {
+      if (!c.hard) continue;
+      if (!u.shifts.some((s) => inDateRange(c, s) && (!c.taskIds?.length || c.taskIds.includes(u.task.id)))) continue;
+      for (const [day, n] of u.shiftsPerDay) {
+        let count = n;
+        for (const x of fixedItems[si]) if (x.day === day && (!c.taskIds?.length || c.taskIds.includes(x.taskId))) count += x.shiftCount;
+        for (const ui of memberUnits[si]) {
+          const o = units[ui];
+          if (!c.taskIds?.length || c.taskIds.includes(o.task.id)) count += o.shiftsPerDay.get(day) ?? 0;
+        }
+        if (count > (c.value ?? Infinity)) return false;
+      }
+    }
+    for (const c of pairCons[si]) {
+      if (c.type !== 'pair_apart' || !c.hard) continue;
+      if (!u.shifts.some((s) => inDateRange(c, s))) continue;
+      const pi = sIndex.get(pairPartner(c, soldiers[si].id)!);
+      if (pi !== undefined && inUnit(pi, u)) return false;
+    }
+    return true;
+  }
+
+  function itemsOf(si: number): Item[] {
+    const items = fixedItems[si].slice();
+    for (const ui of memberUnits[si]) items.push(unitItem(units[ui], si));
+    items.sort((a, b) => a.from - b.from);
+    return items;
+  }
+
+  // fairness window and days on base
+  const histStart = Math.min(period.from, ...fixedItems.flat().map((x) => x.from));
+  const onBase = soldiers.map((s) => daysOnBase(ctx.blocked.get(s.id), histStart, period.to));
+  const inPool = soldiers.map((_, i) => canAuto[i] && onBase[i] >= 0.5);
+  const target = settings.targetRestMin;
+
+  function computeStats(si: number): Stats {
+    const items = itemsOf(si);
+    // merge same-crew consecutive items
+    const merged: Item[] = [];
+    for (const x of items) {
+      const last = merged[merged.length - 1];
+      if (last && x.crewKey && last.crewKey === x.crewKey) {
+        merged[merged.length - 1] = { ...last, to: Math.max(last.to, x.to), inPeriod: last.inPeriod || x.inPeriod };
+      } else merged.push(x);
+    }
+    let minGap = Infinity;
+    let shortfall = 0;
+    let soft = 0;
+    for (let i = 0; i + 1 < merged.length; i++) {
+      const a = merged[i];
+      const b = merged[i + 1];
+      if (!a.inPeriod && !b.inPeriod) continue;
+      if (b.from >= period.to + target) continue;
+      const gap = b.from - a.to;
+      minGap = Math.min(minGap, gap);
+      if (gap < target) shortfall += ((target - gap) / 60) ** 2;
+      for (const c of softMinRest[si]) if (gap < (c.value ?? 0)) soft++;
+    }
+    let load = 0;
+    for (const x of items) load += x.hours;
+    let pre = 0;
+    let changes = 0;
+    for (const ui of memberUnits[si]) {
+      soft += softStatic[ui][si];
+      pre += preStatic[ui][si];
+      if (!prevUnits[si].has(ui)) changes++;
+    }
+    for (const ui of prevUnits[si]) if (!memberUnits[si].has(ui)) changes++;
+    // soft max-per-day
+    for (const c of maxPerDayCons[si]) {
+      if (c.hard) continue;
+      const perDay = new Map<string, number>();
+      for (const x of items) {
+        if (c.taskIds?.length && !c.taskIds.includes(x.taskId)) continue;
+        perDay.set(x.day, (perDay.get(x.day) ?? 0) + x.shiftCount);
+      }
+      for (const [, n] of perDay) if (n > (c.value ?? Infinity)) soft++;
+    }
+    // pairs (owner side only)
+    for (const c of pairCons[si]) {
+      if (c.soldierId !== soldiers[si].id) continue;
+      const pi = sIndex.get(c.otherSoldierId!);
+      if (pi === undefined) continue;
+      if (c.type === 'pair_apart' && !c.hard) {
+        for (const ui of memberUnits[si]) if (inUnit(pi, units[ui])) soft++;
+      }
+      if (c.type === 'pair_together') {
+        for (const ui of memberUnits[si]) if (!inUnit(pi, units[ui])) soft++;
+        for (const ui of memberUnits[pi]) if (!inUnit(si, units[ui])) soft++;
+      }
+    }
+    return { minGap, shortfall, load, soft, pre, changes };
+  }
+
+  const stats: Stats[] = soldiers.map(() => ({ minGap: Infinity, shortfall: 0, load: 0, soft: 0, pre: 0, changes: 0 }));
+  let sumShort = 0;
+  let sumSoft = 0;
+  let sumPre = 0;
+  let sumChanges = 0;
+  let sumRate = 0;
+  let sumRate2 = 0;
+  let poolN = 0;
+  for (let i = 0; i < N; i++) if (inPool[i]) poolN++;
+  let unfilledCount = 0;
+
+  function rate(si: number, st: Stats): number {
+    return st.load / onBase[si];
+  }
+  function addStats(si: number, st: Stats, sign: 1 | -1) {
+    sumShort += sign * st.shortfall;
+    sumSoft += sign * st.soft;
+    sumPre += sign * st.pre;
+    sumChanges += sign * st.changes;
+    if (inPool[si]) {
+      const r = rate(si, st);
+      sumRate += sign * r;
+      sumRate2 += sign * r * r;
+    }
+  }
+  function refresh(si: number) {
+    addStats(si, stats[si], -1);
+    stats[si] = computeStats(si);
+    addStats(si, stats[si], 1);
+  }
+  function globalMinGap(): number {
+    let m = Infinity;
+    for (let i = 0; i < N; i++) if (stats[i].minGap < m) m = stats[i].minGap;
+    return m;
+  }
+  function fairnessStd(): number {
+    if (poolN < 2) return 0;
+    const mean = sumRate / poolN;
+    return Math.sqrt(Math.max(0, sumRate2 / poolN - mean * mean));
+  }
+  const MIN_REST_CAP = 24 * 60;
+  function cost(wUnfilled = W.unfilled): number {
+    const mg = Math.min(globalMinGap(), MIN_REST_CAP);
+    return (
+      wUnfilled * unfilledCount -
+      W.minRest * (mg / 60) +
+      W.restShortfall * sumShort +
+      W.fairness * fairnessStd() +
+      W.softConstraint * sumSoft +
+      W.preLeaveRest * sumPre +
+      W.continuity * sumChanges
+    );
+  }
+
+  for (let i = 0; i < N; i++) refresh(i);
+  for (const u of units) for (let k = 0; k < u.seats.length; k++) if (u.occ[k] < 0) unfilledCount++;
+
+  // ---------- seat operations ----------
+  type Change = { u: number; k: number; prev: number };
+  let journal: Change[] = [];
+  function setSeat(ui: number, k: number, si: number) {
+    const u = units[ui];
+    const prev = u.occ[k];
+    journal.push({ u: ui, k, prev });
+    if (prev >= 0) memberUnits[prev].delete(ui);
+    else unfilledCount--;
+    if (si >= 0) memberUnits[si].add(ui);
+    else unfilledCount++;
+    u.occ[k] = si;
+  }
+  function rollback(to: number) {
+    while (journal.length > to) {
+      const c = journal.pop()!;
+      const u = units[c.u];
+      const cur = u.occ[c.k];
+      if (cur >= 0) memberUnits[cur].delete(c.u);
+      else unfilledCount--;
+      if (c.prev >= 0) memberUnits[c.prev].add(c.u);
+      else unfilledCount++;
+      u.occ[c.k] = c.prev;
+    }
+  }
+
+  // ---------- greedy construction ----------
+  const order = units
+    .map((u) => {
+      let ratio = Infinity;
+      u.seats.forEach((seat, k) => {
+        if (u.fixedSeat[k]) return;
+        const same = u.seats.filter((x, j) => !u.fixedSeat[j] && x.kind === seat.kind && x.tag === seat.tag).length;
+        ratio = Math.min(ratio, seatCands[u.idx][k].length / same);
+      });
+      return { u, ratio };
+    })
+    .sort((a, b) => a.ratio - b.ratio || b.u.end - b.u.start - (a.u.end - a.u.start) || a.u.start - b.u.start)
+    .map((x) => x.u);
+
+  for (const u of order) {
+    const seatOrder = u.seats.map((_, k) => k).sort((a, b) => kindRank(u.seats[a].kind) - kindRank(u.seats[b].kind));
+    for (const k of seatOrder) {
+      if (u.occ[k] >= 0) continue;
+      let best = -1;
+      let bestKey = -Infinity;
+      for (const si of seatCands[u.idx][k]) {
+        if (inUnit(si, u) || !fits(si, u)) continue;
+        const key = greedyKey(si, u, k) + rng.next() * 1e-3;
+        if (key > bestKey) {
+          bestKey = key;
+          best = si;
+        }
+      }
+      if (best >= 0) {
+        setSeat(u.idx, k, best);
+        refresh(best);
+        for (const d of dependents[best]) refresh(d);
+      }
+    }
+  }
+  journal = [];
+
+  /** Higher is better: rest around the unit, then low load, then not wasting a scarce soldier on a general seat. */
+  function greedyKey(si: number, u: Unit, k: number): number {
+    let before = Infinity;
+    let after = Infinity;
+    for (const x of itemsOf(si)) {
+      if (x.to <= u.start) before = Math.min(before, u.start - x.to);
+      else if (x.from >= u.end) after = Math.min(after, x.from - u.end);
+    }
+    const restH = Math.min(before, after, 48 * 60) / 60;
+    const loadRate = stats[si].load / Math.max(onBase[si], 0.5);
+    const scarce = u.seats[k].kind === 'general' ? specialCount(si, u) + (soldiers[si].commanderLevel > 0 ? 1 : 0) + (soldiers[si].isDriver ? 1 : 0) : 0;
+    const prevBonus = prevUnits[si].has(u.idx) ? 2 : 0;
+    return restH * 10 - loadRate * 3 - scarce * 4 + prevBonus - preStatic[u.idx][si] * 50 - softStatic[u.idx][si] * 20;
+  }
+
+  // ---------- local search ----------
+  const movable = units.filter((u) => u.fixedSeat.some((f) => !f));
+  let current = cost();
+  let best = current;
+  let bestOcc = units.map((u) => u.occ.slice());
+  let iterations = 0;
+  const T0 = 2000;
+  const T1 = 1;
+  const UNFILLED_START = 3000;
+  const touched = new Set<number>();
+  const saved = new Map<number, Stats>();
+  const savedAgg = () => ({ sumShort, sumSoft, sumPre, sumChanges, sumRate, sumRate2 });
+
+  function touch(si: number) {
+    if (si < 0) return;
+    if (!touched.has(si)) {
+      touched.add(si);
+      saved.set(si, stats[si]);
+    }
+    for (const d of dependents[si]) if (!touched.has(d)) {
+      touched.add(d);
+      saved.set(d, stats[d]);
+    }
+  }
+
+  if (movable.length) {
+    while (iterations < maxIter) {
+      if ((iterations & 1023) === 0 && Date.now() - started > timeLimit) break;
+      iterations++;
+      const progress = iterations / maxIter;
+      const T = T0 * Math.pow(T1 / T0, progress);
+      // Early on an empty seat costs little, so the search can pass through partial
+      // schedules to reach rearrangements that need several moves; the full penalty returns by 60%.
+      const wu = progress < 0.6 ? Math.min(W.unfilled, UNFILLED_START * Math.pow(W.unfilled / UNFILLED_START, progress / 0.6)) : W.unfilled;
+      current = cost(wu);
+      touched.clear();
+      saved.clear();
+      const agg = savedAgg();
+      const mark = journal.length;
+      const ok = proposeMove();
+      if (!ok) {
+        rollback(mark);
+        continue;
+      }
+      for (const si of touched) {
+        stats[si] = computeStats(si);
+      }
+      // recompute aggregates incrementally
+      for (const si of touched) {
+        addStats(si, saved.get(si)!, -1);
+        addStats(si, stats[si], 1);
+      }
+      const next = cost(wu);
+      const delta = next - current;
+      if (delta <= 0 || rng.next() < Math.exp(-delta / T)) {
+        current = next;
+        journal.length = 0;
+        const trueCost = next + (W.unfilled - wu) * unfilledCount;
+        if (trueCost < best - 1e-9) {
+          best = trueCost;
+          bestOcc = units.map((u) => u.occ.slice());
+        }
+      } else {
+        rollback(mark);
+        for (const si of touched) stats[si] = saved.get(si)!;
+        ({ sumShort, sumSoft, sumPre, sumChanges, sumRate, sumRate2 } = agg);
+      }
+    }
+  }
+
+  // restore best
+  for (const u of units) {
+    for (let k = 0; k < u.seats.length; k++) {
+      const si = bestOcc[u.idx][k];
+      if (u.occ[k] !== si) setSeat(u.idx, k, si);
+    }
+  }
+  journal = [];
+  for (let i = 0; i < N; i++) refresh(i);
+
+  function proposeMove(): boolean {
+    const r = rng.next();
+    if (unfilledCount > 0 && r < 0.3) return moveFillEmpty();
+    if (r < 0.45) return moveReplace();
+    if (r < 0.9) return moveSwap();
+    return moveCrewSwap();
+  }
+
+  function randomSeat(u: Unit, wantEmpty?: boolean): number {
+    const ks: number[] = [];
+    for (let k = 0; k < u.seats.length; k++) {
+      if (u.fixedSeat[k]) continue;
+      if (wantEmpty === true && u.occ[k] >= 0) continue;
+      if (wantEmpty === false && u.occ[k] < 0) continue;
+      ks.push(k);
+    }
+    return ks.length ? rng.pick(ks) : -1;
+  }
+
+  /** Replace the soldier in a seat (or fill an empty seat) with another legal soldier. */
+  function moveReplace(): boolean {
+    const u = rng.pick(movable);
+    const k = randomSeat(u);
+    if (k < 0) return false;
+    const cands = seatCands[u.idx][k];
+    if (!cands.length) return false;
+    const si = rng.pick(cands);
+    const old = u.occ[k];
+    if (si === old || inUnit(si, u)) return false;
+    touch(old);
+    if (old >= 0) setSeat(u.idx, k, -1);
+    if (!fits(si, u)) return false;
+    setSeat(u.idx, k, si);
+    touch(si);
+    return true;
+  }
+
+  /** Swap two soldiers between seats of different units. */
+  function moveSwap(): boolean {
+    const u1 = rng.pick(movable);
+    const u2 = rng.pick(movable);
+    if (u1 === u2) return false;
+    const k1 = randomSeat(u1, false);
+    const k2 = randomSeat(u2, false);
+    if (k1 < 0 || k2 < 0) return false;
+    const a = u1.occ[k1];
+    const b = u2.occ[k2];
+    if (a === b || inUnit(b, u1) || inUnit(a, u2)) return false;
+    if (!acceptsSeat(b, u1, u1.seats[k1]) || !acceptsSeat(a, u2, u2.seats[k2])) return false;
+    touch(a);
+    touch(b);
+    setSeat(u1.idx, k1, -1);
+    setSeat(u2.idx, k2, -1);
+    if (!fits(b, u1)) return false;
+    setSeat(u1.idx, k1, b);
+    if (!fits(a, u2)) return false;
+    setSeat(u2.idx, k2, a);
+    return true;
+  }
+
+  /** Swap whole crews between two units of the same task. */
+  function moveCrewSwap(): boolean {
+    const u1 = rng.pick(movable);
+    const same = movable.filter((u) => u !== u1 && u.task.id === u1.task.id && u.seats.length === u1.seats.length);
+    if (!same.length) return false;
+    const u2 = rng.pick(same);
+    const ks = u1.seats.map((_, k) => k).filter((k) => !u1.fixedSeat[k] && !u2.fixedSeat[k]);
+    if (!ks.length) return false;
+    const crew1 = ks.map((k) => u1.occ[k]);
+    const crew2 = ks.map((k) => u2.occ[k]);
+    for (const si of [...crew1, ...crew2]) touch(si);
+    for (const k of ks) {
+      setSeat(u1.idx, k, -1);
+      setSeat(u2.idx, k, -1);
+    }
+    for (let i = 0; i < ks.length; i++) {
+      const b = crew2[i];
+      if (b >= 0) {
+        if (inUnit(b, u1) || !fits(b, u1)) return false;
+        setSeat(u1.idx, ks[i], b);
+      }
+    }
+    for (let i = 0; i < ks.length; i++) {
+      const a = crew1[i];
+      if (a >= 0) {
+        if (inUnit(a, u2) || !fits(a, u2)) return false;
+        setSeat(u2.idx, ks[i], a);
+      }
+    }
+    return true;
+  }
+
+  /** Fill an empty seat, ejecting the chosen soldier from conflicting units and refilling those (recursively). */
+  function moveFillEmpty(): boolean {
+    const withEmpty = movable.filter((u) => u.occ.some((x, k) => x < 0 && !u.fixedSeat[k]));
+    if (!withEmpty.length) return false;
+    const u = rng.pick(withEmpty);
+    const k = randomSeat(u, true);
+    return fillSeat(u, k, 3, new Set());
+  }
+
+  /** Units of soldier x that clash (overlap or rest) with unit u. */
+  function conflictsOf(x: number, u: Unit): number[] {
+    return [...memberUnits[x]].filter((vi) => {
+      const v = units[vi];
+      return v.end + unitRest(v, x) > u.start && u.end + unitRest(u, x) > v.start;
+    });
+  }
+
+  /**
+   * Try to put someone in empty seat (u, k). With depth > 0 a candidate may be pulled out of
+   * up to 3 clashing units, whose seats are then refilled recursively (an ejection chain).
+   * Returns false only if nothing changed; seats left empty are judged by the cost.
+   */
+  function fillSeat(u: Unit, k: number, depth: number, chain: Set<number>): boolean {
+    const cands = seatCands[u.idx][k];
+    if (!cands.length) return false;
+    for (let t = 0; t < 6; t++) {
+      const y = rng.pick(cands);
+      if (chain.has(y) || inUnit(y, u)) continue;
+      if (fits(y, u)) {
+        touch(y);
+        setSeat(u.idx, k, y);
+        return true;
+      }
+    }
+    if (depth <= 0) return false;
+    for (let t = 0; t < 4; t++) {
+      const y = rng.pick(cands);
+      if (chain.has(y) || inUnit(y, u)) continue;
+      const conf = conflictsOf(y, u);
+      if (!conf.length || conf.length > 3) continue;
+      const seats = conf.map((vi) => [units[vi], units[vi].occ.indexOf(y)] as const);
+      if (seats.some(([v, j]) => j < 0 || v.fixedSeat[j])) continue;
+      const mark = journal.length;
+      touch(y);
+      for (const [v, j] of seats) setSeat(v.idx, j, -1);
+      if (!fits(y, u)) {
+        rollback(mark);
+        continue;
+      }
+      setSeat(u.idx, k, y);
+      chain.add(y);
+      for (const [v, j] of seats) fillSeat(v, j, depth - 1, chain);
+      return true;
+    }
+    return false;
+  }
+
+
+  // ---------- result ----------
+  const assignments: Assignment[] = [...lockedOut];
+  for (const u of units) {
+    u.seats.forEach((seat, k) => {
+      if (u.fixedSeat[k]) return;
+      const si = u.occ[k];
+      if (si < 0) return;
+      for (const sh of u.shifts)
+        assignments.push({ id: `${sh.id}#${soldiers[si].id}`, shiftId: sh.id, soldierId: soldiers[si].id, role: ROLE_OF[seat.kind], locked: false });
+    });
+  }
+
+  const unfilled: UnfilledSeat[] = [];
+  for (const u of units) {
+    u.seats.forEach((seat, k) => {
+      if (u.occ[k] >= 0 || u.fixedSeat[k]) return;
+      unfilled.push({ shiftIds: u.shifts.map((s) => s.id), taskId: u.task.id, kind: seat.kind, tag: seat.tag, message: explainUnfilled(u, seat) });
+    });
+  }
+
+  function explainUnfilled(u: Unit, seat: Seat): string {
+    const label = `${formatRange(u.start, u.end)}, ${u.task.name}`;
+    const what = seat.kind === 'commander' ? 'מפקד' : seat.kind === 'driver' ? 'נהג' : seat.kind === 'qualification' ? seat.tag! : 'חייל';
+    const plural = seat.kind === 'commander' ? 'מפקדים' : seat.kind === 'driver' ? 'נהגים' : seat.kind === 'qualification' ? `בעלי ${seat.tag}` : 'חיילים';
+    let home = 0;
+    let constraint = 0;
+    let busy = 0;
+    let rest = 0;
+    let other = 0;
+    let total = 0;
+    const busyTasks = new Set<string>();
+    for (let si = 0; si < N; si++) {
+      if (!canAuto[si] || !acceptsSeat(si, u, seat)) continue;
+      total++;
+      const reason = staticReason[u.idx][si];
+      if (reason === 1) continue;
+      if (reason === 2) { home++; continue; }
+      if (reason === 3) { constraint++; continue; }
+      if (inUnit(si, u)) { busy++; busyTasks.add(u.task.name); continue; }
+      let overlap = false;
+      let restHit = false;
+      for (const x of itemsOf(si)) {
+        if (overlaps(x.from, x.to, u.start, u.end)) {
+          overlap = true;
+          busyTasks.add(ctx.tasks.get(x.taskId)?.name ?? x.taskId);
+        } else if ((x.to <= u.start && u.start - x.to < x.restAfter) || (u.end <= x.from && x.from - u.end < unitRest(u, si))) restHit = true;
+      }
+      if (overlap) busy++;
+      else if (restHit) rest++;
+      else other++;
+    }
+    const parts: string[] = [];
+    if (home) parts.push(`${home} בבית או לא זמינים`);
+    if (busy) parts.push(`${busy} משובצים במשימה אחרת (${[...busyTasks].join(', ')})`);
+    if (rest) parts.push(`${rest} במנוחת חובה`);
+    if (constraint) parts.push(`${constraint} חסומים באילוץ`);
+    if (other) parts.push(`${other} חסומים באילוץ יומי או זוגי`);
+    if (total === 0) return `${label}: חסר ${what}. אין ${plural} במחלקות שמשובצות אוטומטית`;
+    return `${label}: חסר ${what}. מתוך ${total} ${plural}: ${parts.join(', ') || 'אין מועמד חוקי'}`;
+  }
+
+  const historyAssignments = input.assignments.filter((a) => !periodIds.has(a.shiftId));
+  const violations = validate(input, allShifts, [...historyAssignments, ...assignments], { period });
+
+  const mg = globalMinGap();
+  const score: Score = {
+    total: cost(),
+    minRestMin: Number.isFinite(mg) ? mg : null,
+    restShortfall: round2(sumShort),
+    fairnessStd: round2(fairnessStd()),
+    softBroken: sumSoft,
+    preLeaveBroken: sumPre,
+    changes: sumChanges,
+    unfilled: unfilledCount,
+  };
+  return {
+    assignments,
+    shifts: periodShifts,
+    score,
+    violations,
+    unfilled,
+    stats: { iterations, elapsedMs: Date.now() - started },
+  };
+}
+
+function dedupe(shifts: Shift[]): Shift[] {
+  const m = new Map<string, Shift>();
+  for (const s of shifts) if (!m.has(s.id)) m.set(s.id, s);
+  return [...m.values()];
+}
+
+function round2(x: number): number {
+  return Math.round(x * 100) / 100;
+}
+
+export type { Soldier };
