@@ -1,13 +1,30 @@
 {
   "name": "@shavzak/mobile",
   "version": "1.0.0",
-  "main": "index.ts",
+  "main": "expo-router/entry",
   "dependencies": {
+    "@expo/metro-runtime": "~58.0.18",
+    "@expo/vector-icons": "^15.1.1",
+    "@react-native-async-storage/async-storage": "^2.2.0",
     "expo": "~58.1.1",
     "expo-build-properties": "~58.0.12",
+    "expo-constants": "~58.0.16",
+    "expo-document-picker": "~58.0.5",
+    "expo-file-system": "~58.0.16",
+    "expo-linking": "~58.0.17",
+    "expo-localization": "~58.0.5",
+    "expo-router": "~58.0.34",
     "expo-status-bar": "~58.0.5",
+    "expo-system-ui": "~58.0.7",
     "react": "19.3.0",
-    "react-native": "0.88.1"
+    "react-dom": "^19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.30.1",
+    "react-native-web": "^0.21.4",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zustand": "^5.1.0",
+    "@shavzak/scheduler": "*"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
@@ -22,7 +39,8 @@
     "prebuild:android": "expo prebuild --platform android --clean --no-install",
     "build:apk": "npm run prebuild:android && node scripts/gradle.js assembleRelease",
     "build:aab": "npm run prebuild:android && node scripts/gradle.js bundleRelease",
-    "build:apk:test": "npm run prebuild:android && node scripts/gradle.js assembleRelease -PshavzakAllowDebugSigning=true"
+    "build:apk:test": "npm run prebuild:android && node scripts/gradle.js assembleRelease -PshavzakAllowDebugSigning=true",
+    "test": "vitest run"
   },
   "private": true
 }

@@ -1,0 +1,187 @@
+import type { Task } from '@shavzak/scheduler';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import { isTaskNameTaken, newId, removeTask, upsertTask } from '@/data/ops';
+import { useData, useUpdate } from '@/data/store';
+import { confirm } from '@/ui/confirm';
+import { isValidClock } from '@/ui/format';
+import { Button, Chip, Choice, Field, Muted, Row, SwitchRow, Text, Title } from '@/ui/kit';
+import { colors, space } from '@/ui/theme';
+
+const DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+
+const num = (s: string) => (s.trim() === '' ? NaN : Number(s.replace(',', '.')));
+const str = (n: number | undefined) => (n === undefined ? '' : String(n));
+
+/** "חובש:1, קשר:2" ⇄ [{tag, count}] */
+function parseQuals(s: string): { tag: string; count: number }[] | null {
+  const out: { tag: string; count: number }[] = [];
+  for (const part of s.split(/[,،]/).map((x) => x.trim()).filter(Boolean)) {
+    const [tag, c] = part.split(':').map((x) => x.trim());
+    const count = c === undefined ? 1 : Number(c);
+    if (!tag || !Number.isInteger(count) || count < 1) return null;
+    out.push({ tag, count });
+  }
+  return out;
+}
+
+export default function TaskForm() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const data = useData();
+  const update = useUpdate();
+  const t = data.tasks.find((x) => x.id === id);
+
+  const [name, setName] = useState(t?.name ?? '');
+  const [hours, setHours] = useState(t ? str(t.shiftDurationMin / 60) : '4');
+  const [start, setStart] = useState(t?.firstShiftStart ?? data.settings.dayStart);
+  const [windowOn, setWindowOn] = useState(!!t?.activeWindow);
+  const [winFrom, setWinFrom] = useState(t?.activeWindow?.from ?? '22:00');
+  const [winTo, setWinTo] = useState(t?.activeWindow?.to ?? '06:00');
+  const [days, setDays] = useState<number[]>(t?.activeDays ?? []);
+  const [soldiers, setSoldiers] = useState(str(t?.requiredSoldiers ?? 1));
+  const [commanders, setCommanders] = useState(str(t?.requiredCommanders ?? 0));
+  const [minLevel, setMinLevel] = useState<1 | 2>(t?.minCommanderLevel ?? 1);
+  const [drivers, setDrivers] = useState(str(t?.requiredDrivers ?? 0));
+  const [quals, setQuals] = useState((t?.requiredQualifications ?? []).map((q) => `${q.tag}:${q.count}`).join(', '));
+  const [rest, setRest] = useState(t?.restAfterMin === undefined ? '' : str(t.restAfterMin / 60));
+  const [showInPrint, setShow] = useState(t?.showInPrint ?? true);
+  const [allowed, setAllowed] = useState<string[]>(t?.allowedPlatoons ?? []);
+  const [sameCrew, setSameCrew] = useState(t?.sameCrewAllDay ?? false);
+  const [weight, setWeight] = useState(str(t?.difficultyWeight ?? 1));
+  const [disabled, setDisabled] = useState(t?.disabled ?? false);
+  const [tried, setTried] = useState(false);
+
+  const nSoldiers = num(soldiers);
+  const nCmd = num(commanders);
+  const nDrv = num(drivers);
+  const parsedQuals = parseQuals(quals);
+  const qualCount = (parsedQuals ?? []).reduce((a, q) => a + q.count, 0);
+  const errors: Record<string, string | undefined> = {
+    name: !name.trim() ? 'חובה' : isTaskNameTaken(data, name, t?.id) ? 'כבר יש משימה בשם הזה' : undefined,
+    hours: !(num(hours) > 0 && num(hours) <= 24) ? 'בין 0 ל-24 שעות' : undefined,
+    start: !isValidClock(start) ? 'שעה בפורמט HH:mm' : undefined,
+    window: windowOn && (!isValidClock(winFrom) || !isValidClock(winTo)) ? 'שעות בפורמט HH:mm' : undefined,
+    soldiers: !(Number.isInteger(nSoldiers) && nSoldiers >= 1) ? 'מספר שלם, לפחות 1' : undefined,
+    commanders: !(Number.isInteger(nCmd) && nCmd >= 0) ? 'מספר שלם' : undefined,
+    drivers: !(Number.isInteger(nDrv) && nDrv >= 0) ? 'מספר שלם' : undefined,
+    quals: parsedQuals === null ? 'פורמט: חובש:1, קשר:1' : undefined,
+    sum: nCmd + nDrv + qualCount > nSoldiers ? 'מפקדים + נהגים + הכשרות לא יכולים לעבור את מספר החיילים' : undefined,
+    rest: rest.trim() && !(num(rest) >= 0) ? 'מספר שעות' : undefined,
+    weight: !(num(weight) > 0) ? 'מספר חיובי' : undefined,
+  };
+  const invalid = Object.values(errors).some(Boolean);
+  const e = (k: string) => (tried ? errors[k] : undefined);
+
+  const save = () => {
+    setTried(true);
+    if (invalid) return;
+    const task: Task = {
+      id: t?.id ?? newId('task'),
+      name: name.trim(),
+      color: t?.color,
+      shiftDurationMin: Math.round(num(hours) * 60),
+      firstShiftStart: start.trim(),
+      activeWindow: windowOn ? { from: winFrom.trim(), to: winTo.trim() } : undefined,
+      activeDays: days.length ? [...days].sort() : undefined,
+      requiredSoldiers: nSoldiers,
+      requiredCommanders: nCmd,
+      minCommanderLevel: nCmd > 0 && minLevel === 2 ? 2 : undefined,
+      requiredDrivers: nDrv,
+      requiredQualifications: parsedQuals?.length ? parsedQuals : undefined,
+      restAfterMin: rest.trim() ? Math.round(num(rest) * 60) : undefined,
+      showInPrint,
+      allowedPlatoons: allowed.length ? allowed : undefined,
+      sameCrewAllDay: sameCrew || undefined,
+      difficultyWeight: num(weight),
+      order: t?.order ?? 0,
+      disabled: disabled || undefined,
+    };
+    update((d) => upsertTask(d, task));
+    router.back();
+  };
+
+  const remove = async () => {
+    if (!t) return;
+    if (!(await confirm('למחוק את המשימה?', 'אם כבר יש לה משמרות בשבצ״ק, היא תושבת במקום להימחק.'))) return;
+    update((d) => removeTask(d, t.id));
+    router.back();
+  };
+
+  const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: space.lg }}>
+      <Field label="שם המשימה" value={name} onChangeText={setName} error={e('name')} />
+      <Title>משמרות</Title>
+      <Row gap={space.sm}>
+        <View style={{ flex: 1 }}>
+          <Field label="אורך משמרת (שעות)" value={hours} onChangeText={setHours} keyboardType="numeric" error={e('hours')} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Field label="תחילת משמרת ראשונה" value={start} onChangeText={setStart} placeholder="06:00" error={e('start')} />
+        </View>
+      </Row>
+      <SwitchRow label="פעילה רק בחלק מהיום" value={windowOn} onChange={setWindowOn} />
+      {windowOn ? (
+        <Row gap={space.sm}>
+          <View style={{ flex: 1 }}>
+            <Field label="משעה" value={winFrom} onChangeText={setWinFrom} error={e('window')} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field label="עד שעה" value={winTo} onChangeText={setWinTo} />
+          </View>
+        </Row>
+      ) : null}
+      <Text style={{ fontSize: 13, color: colors.muted, marginBottom: 4 }}>ימים (ריק = כל יום)</Text>
+      <Row style={{ flexWrap: 'wrap', marginBottom: space.md }} gap={6}>
+        {DAYS.map((d, i) => (
+          <Chip key={d} label={d} selected={days.includes(i)} onPress={() => setDays((x) => toggle(x, i))} />
+        ))}
+      </Row>
+      <SwitchRow label="אותו צוות לכל היום" value={sameCrew} onChange={setSameCrew} hint="כמו כרמל רכוב: בלי מנוחה בין המשמרות של אותו יום" />
+
+      <Title>כוח אדם</Title>
+      <Row gap={space.sm}>
+        <View style={{ flex: 1 }}>
+          <Field label="חיילים (כולל מפקדים)" value={soldiers} onChangeText={setSoldiers} keyboardType="numeric" error={e('soldiers')} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Field label="מתוכם מפקדים" value={commanders} onChangeText={setCommanders} keyboardType="numeric" error={e('commanders')} />
+        </View>
+      </Row>
+      {nCmd > 0 ? (
+        <Choice<1 | 2> label="טיב מפקד" options={[{ value: 1, label: 'מפקד ומעלה' }, { value: 2, label: 'קצין' }]} value={minLevel} onChange={setMinLevel} />
+      ) : null}
+      <Field label="נהגים" value={drivers} onChangeText={setDrivers} keyboardType="numeric" error={e('drivers')} />
+      <Field label="הכשרות נדרשות" value={quals} onChangeText={setQuals} placeholder="חובש:1, קשר:1" error={e('quals') ?? e('sum')} />
+      <Text style={{ fontSize: 13, color: colors.muted, marginBottom: 4 }}>מחלקות מותרות (ריק = כולן)</Text>
+      <Row style={{ flexWrap: 'wrap', marginBottom: space.md }} gap={6}>
+        {data.platoons.map((p) => (
+          <Chip key={p.id} label={p.name} selected={allowed.includes(p.id)} onPress={() => setAllowed((x) => toggle(x, p.id))} />
+        ))}
+      </Row>
+
+      <Title>מנוחה והוגנות</Title>
+      <Field
+        label={`מנוחה מינימלית אחרי (שעות, ריק = ${data.settings.defaultMinRestMin / 60})`}
+        value={rest}
+        onChangeText={setRest}
+        keyboardType="numeric"
+        error={e('rest')}
+      />
+      <Field label="משקל קושי (1 = רגיל, 1.5 = קשה)" value={weight} onChangeText={setWeight} keyboardType="numeric" error={e('weight')} />
+
+      <Title>תצוגה</Title>
+      <SwitchRow label="להציג בשבצ״ק המודפס" value={showInPrint} onChange={setShow} />
+      <SwitchRow label="מושבתת זמנית" value={disabled} onChange={setDisabled} hint="לא נוצרות משמרות עד שמפעילים שוב" />
+
+      {tried && invalid ? <Muted style={{ color: colors.danger, marginBottom: space.sm }}>יש שדות לא תקינים</Muted> : null}
+      <Row>
+        <Button title="שמירה" onPress={save} style={{ flex: 1 }} />
+        <Button title="ביטול" kind="secondary" onPress={() => router.back()} style={{ flex: 1 }} />
+      </Row>
+      {t ? <Button title="מחיקה" kind="ghost" onPress={remove} style={{ marginTop: space.md }} /> : null}
+    </ScrollView>
+  );
+}

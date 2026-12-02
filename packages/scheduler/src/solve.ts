@@ -588,7 +588,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
 
   if (movable.length) {
     while (iterations < maxIter) {
-      if ((iterations & 1023) === 0 && Date.now() - started > timeLimit) break;
+      // stop the search at 90% of the budget: restoring the best state and validating take the rest
+      if ((iterations & 1023) === 0 && Date.now() - started > timeLimit * 0.9) break;
       iterations++;
       const progress = iterations / maxIter;
       const T = T0 * Math.pow(T1 / T0, progress);

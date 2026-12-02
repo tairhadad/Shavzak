@@ -29,9 +29,19 @@
       ]
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single"
     },
     "plugins": [
+      "expo-router",
+      [
+        "expo-localization",
+        {
+          "supportsRTL": true,
+          "forcesRTL": true
+        }
+      ],
       [
         "expo-build-properties",
         {
@@ -43,6 +53,11 @@
         }
       ],
       "./plugins/withReleaseSigning"
-    ]
+    ],
+    "scheme": "shavzak",
+    "extra": {
+      "supportsRTL": true,
+      "forcesRTL": true
+    }
   }
 }
