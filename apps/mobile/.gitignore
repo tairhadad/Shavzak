@@ -39,3 +39,14 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Generated native projects (Continuous Native Generation: `expo prebuild`)
+/android
+/ios
+
+# Signing keys and secrets: never commit
+*.keystore
+*.jks
+*.p12
+.env
+.env.*
