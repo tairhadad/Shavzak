@@ -6,7 +6,7 @@
 - **התחברות** עם קוד חד-פעמי במייל, בלי סיסמה. רק העורכים מתחברים, החיילים הם רשומות בלבד.
 - **עוזר ה-AI**: הבקשה עוברת דרך השרת, ששומר את מפתח ה-API. המפתח לעולם לא נמצא באפליקציה.
 
-את ההקמה עושים פעם אחת. כל השלבים נעשים במחשב שיש בו גישה רגילה לאינטרנט.
+את ההקמה עושים פעם אחת. יש שתי דרכים: עם ה-CLI של Supabase, או **בלי CLI, הכל מלוח הבקרה בדפדפן** (למשל ברשת שחוסמת את הורדת ה-CLI). בכל שלב מופיעות שתיהן.
 
 ## מה נשמר איפה
 
@@ -25,7 +25,9 @@
 2. **New project**. שם: `shavzak`. סיסמת מסד נתונים: יוצרים סיסמה חזקה ושומרים אותה במנהל סיסמאות. אזור: **Central EU (Frankfurt)**, הקרוב לישראל.
 3. מחכים כדקה עד שהפרויקט מוכן.
 
-## 2. התקנת הכלים במחשב
+## 2. התקנת הכלים במחשב (רק בדרך ה-CLI)
+
+בדרך של לוח הבקרה מדלגים על השלב הזה.
 
 ```powershell
 npm install -g supabase
@@ -51,6 +53,8 @@ supabase db push
 
 זה מריץ את `supabase/migrations/20261203000000_init.sql`: טבלאות, RLS ופונקציות. אותו קובץ נבדק בטסטים (`npm test`) על Postgres אמיתי.
 
+**בלי CLI:** בלוח הבקרה **SQL Editor > New query**, מדביקים את כל התוכן של הקובץ, ולוחצים **Run**. בודקים ב-**Table Editor** שמופיעות הטבלאות `units`, `unit_members`, `docs`, `ai_usage`.
+
 ## 4. מפתח ה-AI
 
 1. נכנסים ל-[console.anthropic.com](https://console.anthropic.com), יוצרים API key, ומגדירים מגבלת הוצאה חודשית (Billing > Limits).
@@ -60,7 +64,9 @@ supabase db push
 supabase secrets set ANTHROPIC_API_KEY=<המפתח>
 ```
 
-אופציונלי: מגבלת בקשות לעוזר ביום. ברירת המחדל: 300 ליחידה ו-1000 לכל הפרויקט.
+**בלי CLI:** בלוח הבקרה **Edge Functions > Secrets**, מוסיפים שם `ANTHROPIC_API_KEY` וערך המפתח, ושומרים.
+
+אופציונלי: מגבלת בקשות לעוזר ביום. ברירת המחדל: 300 ליחידה ו-1000 לכל הפרויקט. (בלי CLI: מוסיפים באותו מסך Secrets את `AI_DAILY_LIMIT` ו-`AI_GLOBAL_DAILY_LIMIT`.)
 
 ```powershell
 supabase secrets set AI_DAILY_LIMIT=300 AI_GLOBAL_DAILY_LIMIT=1000
@@ -71,6 +77,20 @@ supabase secrets set AI_DAILY_LIMIT=300 AI_GLOBAL_DAILY_LIMIT=1000
 ```powershell
 supabase functions deploy ai-assistant
 ```
+
+**בלי CLI:**
+
+1. במחשב, מתוך תיקיית הריפו, יוצרים קובץ אחד שמאחד את הפונקציה והקבצים המשותפים:
+
+   ```powershell
+   npm run bundle:function
+   ```
+
+   הקובץ נוצר ב-`supabase/.dashboard/ai-assistant.ts` (לא נכנס ל-git).
+2. בלוח הבקרה: **Edge Functions > Deploy a new function > Via Editor**.
+3. שם הפונקציה: בדיוק `ai-assistant` (האפליקציה קוראת לה בשם הזה).
+4. מוחקים את קוד הדוגמה, מדביקים את כל התוכן של `ai-assistant.ts`, ולוחצים **Deploy function**.
+5. בהגדרות הפונקציה (**Details**) מוודאים ש-**Enforce JWT verification** (או Verify JWT) מסומן.
 
 הפונקציה דוחה כל קריאה בלי משתמש מחובר, בודקת שהוא עורך ביחידה, ורק אז פונה ל-Claude.
 
@@ -137,7 +157,7 @@ supabase functions deploy ai-assistant
 
 ## שינוי העוזר בעתיד
 
-ההנחיות לעוזר וההגדרות של הכלים נמצאות ב-`packages/scheduler/src/assistant/prompt.ts`. אחרי עריכה:
+ההנחיות לעוזר וההגדרות של הכלים נמצאות ב-`packages/scheduler/src/assistant/prompt.ts`. אחרי עריכה (בדרך של לוח הבקרה: `npm run sync:shared`, אחר כך `npm run bundle:function`, ומדביקים מחדש את הקובץ בעורך הפונקציה):
 
 ```powershell
 npm run sync:shared
