@@ -162,3 +162,43 @@ describe('solve — synthetic', () => {
     expect(validate(input({ soldiers, tasks }), r.shifts, r.assignments).filter((v) => v.code === 'NO_COMMANDER').length).toBe(r.unfilled.length);
   });
 });
+
+describe('solve — task variety across days', () => {
+  const yesterday = publicationPeriod('2026-12-01', settings);
+  const tasks = [task({ id: 'gate' }), task({ id: 'tower' })];
+  const soldiers = team(12);
+
+  /** Day 1: who did which task. Returns history for day 2. */
+  function dayOne(extra: Partial<SolveInput> = {}) {
+    const r = solve(input({ soldiers, tasks, period: yesterday, ...extra }), FAST);
+    const shifts = new Map(r.shifts.map((s) => [s.id, s]));
+    const taskOf = new Map(r.assignments.map((a) => [a.soldierId, shifts.get(a.shiftId)!.taskId]));
+    return { r, taskOf, history: { historyShifts: r.shifts, assignments: r.assignments.map((a) => ({ ...a, locked: true })) } };
+  }
+  const tasksToday = (r: ReturnType<typeof solve>) => {
+    const shifts = new Map(r.shifts.map((s) => [s.id, s]));
+    return new Map(r.assignments.map((a) => [a.soldierId, shifts.get(a.shiftId)!.taskId]));
+  };
+
+  it('rotates soldiers to a different task than yesterday', () => {
+    const one = dayOne();
+    const r = solve(input({ soldiers, tasks, ...one.history }), FAST);
+    const today = tasksToday(r);
+    const same = [...today].filter(([id, t]) => one.taskOf.get(id) === t);
+    expect(r.unfilled).toEqual([]);
+    expect(same).toEqual([]);
+    expect(r.score.repeats).toBe(0);
+  });
+
+  it('keeps a soldier fixed to one task (only_task) on it every day', () => {
+    // one spare soldier: with the cook fixed to gate, 12 would force someone to repeat
+    const crew = [...soldiers, ...team(1)];
+    const cook = crew[0].id;
+    const constraints: Constraint[] = [{ id: 'c1', type: 'only_task', soldierId: cook, taskIds: ['gate'], hard: true }];
+    const one = dayOne({ constraints, soldiers: crew });
+    expect(one.taskOf.get(cook)).toBe('gate');
+    const r = solve(input({ soldiers: crew, tasks, constraints, ...one.history }), FAST);
+    expect(tasksToday(r).get(cook)).toBe('gate');
+    expect(r.score.repeats).toBe(0); // the fixed soldier's repeat is not counted
+  });
+});

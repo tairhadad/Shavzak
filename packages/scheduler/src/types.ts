@@ -179,6 +179,11 @@ export interface ObjectiveWeights {
   preLeaveRest: number;
   /** per changed assignment vs the previously published schedule */
   continuity: number;
+  /**
+   * per repeat of a task the soldier did in the last days (yesterday counts 1, the day before 0.5, ...),
+   * so soldiers rotate between posts. A task the soldier is fixed to (only_task) is exempt.
+   */
+  variety: number;
   /** per unfilled seat (keeps partial solutions as full as possible) */
   unfilled: number;
 }
@@ -265,6 +270,8 @@ export interface Score {
   softBroken: number;
   preLeaveBroken: number;
   changes: number;
+  /** weighted repeats of recent tasks (see ObjectiveWeights.variety) */
+  repeats: number;
   unfilled: number;
 }
 

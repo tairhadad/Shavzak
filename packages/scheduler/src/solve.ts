@@ -17,7 +17,7 @@ import {
   weightedHours,
 } from './rules';
 import { generateShifts } from './shifts';
-import { formatRange, overlaps } from './time';
+import { dateOf, formatRange, overlaps } from './time';
 import type {
   Assignment,
   Constraint,
@@ -71,12 +71,16 @@ interface Item {
 
 interface Stats {
   minGap: number; // minutes, Infinity if no gaps
+  variety: number;
   shortfall: number;
   load: number;
   soft: number;
   pre: number;
   changes: number;
 }
+
+/** How many past days count for task variety. */
+const VARIETY_DAYS = 4;
 
 const ROLE_OF: Record<SeatKind, Role> = { commander: 'commander', driver: 'driver', qualification: 'soldier', general: 'soldier' };
 
@@ -289,6 +293,29 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   const maxPerDayCons: Constraint[][] = soldiers.map((s) => ctx.constraints.get(s.id)!.maxPerDay);
   const pairCons: Constraint[][] = soldiers.map((s) => ctx.constraints.get(s.id)!.pairs);
   const softMinRest: Constraint[][] = soldiers.map((s) => ctx.constraints.get(s.id)!.minRest.filter((c) => !c.hard));
+
+  // ---------- variety: which tasks each soldier did in the last days ----------
+  // Yesterday's task weighs 1, the day before 0.5, and so on, so soldiers rotate between posts.
+  // A task the soldier is fixed to (only_task, e.g. kitchen duty until leave) is exempt.
+  const firstDayMs = Date.parse(period.days[0] ?? dateOf(period.from));
+  const recentTask: Map<string, number>[] = soldiers.map((s, si) => {
+    // Commanders and drivers are scarce: they go where they are needed, and rotating them
+    // between tasks can leave a later day without a rested commander.
+    if (s.commanderLevel > 0 || s.isDriver) return new Map<string, number>();
+    const fixedTo = new Set(ctx.constraints.get(s.id)!.perShift.filter((c) => c.type === 'only_task').flatMap((c) => c.taskIds ?? []));
+    const m = new Map<string, number>();
+    const seen = new Set<string>();
+    for (const x of fixedItems[si]) {
+      if (x.inPeriod || fixedTo.has(x.taskId)) continue;
+      const ago = Math.round((firstDayMs - Date.parse(x.day)) / 86_400_000);
+      if (ago < 1 || ago > VARIETY_DAYS) continue;
+      const key = x.taskId + '|' + x.day;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      m.set(x.taskId, (m.get(x.taskId) ?? 0) + 0.5 ** (ago - 1));
+    }
+    return m;
+  });
   // soldiers whose stats depend on soldier i (pair owners)
   const dependents: number[][] = soldiers.map(() => []);
   for (let si = 0; si < N; si++) {
@@ -394,7 +421,9 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     for (const x of items) load += x.hours;
     let pre = 0;
     let changes = 0;
+    let variety = 0;
     for (const ui of memberUnits[si]) {
+      variety += recentTask[si].get(units[ui].task.id) ?? 0;
       soft += softStatic[ui][si];
       pre += preStatic[ui][si];
       if (!prevUnits[si].has(ui)) changes++;
@@ -423,14 +452,15 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
         for (const ui of memberUnits[pi]) if (!inUnit(si, units[ui])) soft++;
       }
     }
-    return { minGap, shortfall, load, soft, pre, changes };
+    return { minGap, shortfall, load, soft, pre, changes, variety };
   }
 
-  const stats: Stats[] = soldiers.map(() => ({ minGap: Infinity, shortfall: 0, load: 0, soft: 0, pre: 0, changes: 0 }));
+  const stats: Stats[] = soldiers.map(() => ({ minGap: Infinity, shortfall: 0, load: 0, soft: 0, pre: 0, changes: 0, variety: 0 }));
   let sumShort = 0;
   let sumSoft = 0;
   let sumPre = 0;
   let sumChanges = 0;
+  let sumVariety = 0;
   let sumRate = 0;
   let sumRate2 = 0;
   let poolN = 0;
@@ -445,6 +475,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     sumSoft += sign * st.soft;
     sumPre += sign * st.pre;
     sumChanges += sign * st.changes;
+    sumVariety += sign * st.variety;
     if (inPool[si]) {
       const r = rate(si, st);
       sumRate += sign * r;
@@ -476,7 +507,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       W.fairness * fairnessStd() +
       W.softConstraint * sumSoft +
       W.preLeaveRest * sumPre +
-      W.continuity * sumChanges
+      W.continuity * sumChanges +
+      W.variety * sumVariety
     );
   }
 
@@ -572,7 +604,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   const UNFILLED_START = 3000;
   const touched = new Set<number>();
   const saved = new Map<number, Stats>();
-  const savedAgg = () => ({ sumShort, sumSoft, sumPre, sumChanges, sumRate, sumRate2 });
+  const savedAgg = () => ({ sumShort, sumSoft, sumPre, sumChanges, sumVariety, sumRate, sumRate2 });
 
   function touch(si: number) {
     if (si < 0) return;
@@ -627,7 +659,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       } else {
         rollback(mark);
         for (const si of touched) stats[si] = saved.get(si)!;
-        ({ sumShort, sumSoft, sumPre, sumChanges, sumRate, sumRate2 } = agg);
+        ({ sumShort, sumSoft, sumPre, sumChanges, sumVariety, sumRate, sumRate2 } = agg);
       }
     }
   }
@@ -865,6 +897,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     softBroken: sumSoft,
     preLeaveBroken: sumPre,
     changes: sumChanges,
+    repeats: round2(sumVariety),
     unfilled: unfilledCount,
   };
   return {

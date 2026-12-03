@@ -7,6 +7,7 @@ export const DEFAULT_WEIGHTS: ObjectiveWeights = {
   softConstraint: 2_000,
   preLeaveRest: 20_000,
   continuity: 50,
+  variety: 40,
   unfilled: 10_000_000,
 };
 
