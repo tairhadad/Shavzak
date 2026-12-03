@@ -62,6 +62,7 @@ export function errorText(e: unknown, during: 'sync' | 'action' = 'action'): str
     return during === 'sync' ? 'אין חיבור לשרת. השינויים נשמרים במכשיר ויישלחו כשיחזור החיבור.' : 'אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.';
   }
   if (/token has expired|invalid.*otp|otp.*(invalid|expired)/i.test(msg)) return 'הקוד שגוי או שפג תוקפו. אפשר לבקש קוד חדש.';
+  if (/security purposes|request this after/i.test(msg)) return 'אפשר לבקש קוד חדש רק פעם בדקה. נסו שוב עוד רגע.';
   if (/rate limit|too many/i.test(msg)) return 'יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.';
   if (/not a member/i.test(msg)) return 'אין לך הרשאה ליחידה הזו (אולי הוסרת ממנה).';
   if (/only the owner/i.test(msg)) return 'רק מי שיצר את היחידה יכול להסיר עורכים.';
