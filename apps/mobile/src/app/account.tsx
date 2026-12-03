@@ -20,7 +20,7 @@ import {
   type UnitInfo,
 } from '@/sync';
 import { confirm } from '@/ui/confirm';
-import { instantLabel } from '@/ui/format';
+import { clockTimeLabel } from '@/ui/format';
 import { Badge, Button, Card, Field, Muted, Row, Text, Title } from '@/ui/kit';
 import { colors, space } from '@/ui/theme';
 
@@ -208,7 +208,7 @@ function UnitPanel({ unit }: { unit: UnitInfo }) {
           <Badge label={status.label} tone={status.tone} />
         </Row>
         <Muted>מחובר/ת בתור {account.email}</Muted>
-        {account.lastSyncAt ? <Muted>סנכרון אחרון: {instantLabel(account.lastSyncAt)}</Muted> : null}
+        {account.lastSyncAt ? <Muted>סנכרון אחרון: {clockTimeLabel(account.lastSyncAt)}</Muted> : null}
         {account.error ? <Text style={{ color: colors.danger }}>{account.error}</Text> : null}
         <Button small kind="secondary" title="סנכרון עכשיו" busy={account.status === 'syncing'} onPress={() => void syncNow()} />
       </Card>

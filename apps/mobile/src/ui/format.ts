@@ -27,6 +27,14 @@ export function instantLabel(t: number): string {
   return `${d.slice(8, 10)}/${d.slice(5, 7)} ${clockOf(t)}`;
 }
 
+/** A real moment (Date.now() milliseconds) in local time: "14:05" today, else "02/12 14:05". */
+export function clockTimeLabel(ms: number, now = Date.now()): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return new Date(now).toDateString() === d.toDateString() ? time : `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${time}`;
+}
+
 export function hoursLabel(min: number | null): string {
   if (min === null) return 'לא שובץ לאחרונה';
   const h = min / 60;

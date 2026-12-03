@@ -2,5 +2,7 @@
 project_id = "shavzak"
 
 [functions.ai-assistant]
-# The gateway rejects calls without a valid user session before the function even runs.
-verify_jwt = true
+# Off on purpose: projects on the new API keys (sb_publishable_/sb_secret_) sign user tokens with keys
+# the gateway's legacy check doesn't accept. The function verifies the caller itself
+# (auth.getUser with the caller's token, then the membership check in ai_take_quota).
+verify_jwt = false
