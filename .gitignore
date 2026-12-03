@@ -9,3 +9,7 @@ coverage/
 .env.*
 !.env.example
 supabase/.dashboard/
+
+# Real unit data (soldiers' names): kept on the computer, never in git
+docs/reference/*.xlsx
+docs/reference/*.pdf

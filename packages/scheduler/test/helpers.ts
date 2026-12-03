@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as XLSX from 'xlsx';
 import { importWorkbook, type SheetRows, type WorkbookImport } from '../src/import/excel';
@@ -6,6 +6,8 @@ import { withDefaults } from '../src/settings';
 import type { Platoon, SchedulingData, Soldier, Task } from '../src/types';
 
 export const XLSX_PATH = fileURLToPath(new URL('../../../docs/reference/שבצ״ק פלוגה ד׳ סוסיא.xlsx', import.meta.url));
+/** The workbook is not in git (soldiers' names); tests that need it are skipped without it. */
+export const HAS_REAL_DATA = existsSync(XLSX_PATH);
 
 export function readWorkbookRows(path = XLSX_PATH): Record<string, SheetRows> {
   const wb = XLSX.read(readFileSync(path), { type: 'buffer' });

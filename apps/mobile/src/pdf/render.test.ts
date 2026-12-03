@@ -1,6 +1,6 @@
 import { at, generateShifts, publicationPeriod, solve, withDefaults, type Assignment, type Platoon, type Shift, type Soldier, type Task } from '@shavzak/scheduler';
 import { describe, expect, it } from 'vitest';
-import { realData } from '../../../../packages/scheduler/test/helpers';
+import { HAS_REAL_DATA, realData } from '../../../../packages/scheduler/test/helpers';
 import { buildLayout, fontSizeFor, gridUnit, NOTE_BG, pdfFileName, renderShavzakHtml, type PrintData } from './render';
 
 const DAY = '2026-12-02'; // Wednesday, like the sample
@@ -168,7 +168,7 @@ describe('layout helpers', () => {
   });
 });
 
-describe('real data', () => {
+describe.skipIf(!HAS_REAL_DATA)('real data', () => {
   it('renders a solved day from the workbook with full rows', () => {
     const imp = realData();
     const settings = withDefaults(imp.settings);
