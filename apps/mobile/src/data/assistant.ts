@@ -1,10 +1,11 @@
-import { noBackend, type AssistantBackend, type AssistantReply } from '@shavzak/scheduler';
+import type { AssistantBackend, AssistantReply } from '@shavzak/scheduler';
+import { cloudAssistant } from '@/sync';
 
 /**
- * Where assistant requests go. Until the server exists (stage 5: Supabase Edge Function that holds
- * the API key and calls Claude with ASSISTANT_TOOLS) there is no backend; the key never ships in the app.
+ * Where assistant requests go: the ai-assistant Edge Function, which holds the API key (the key never
+ * ships in the app). Available once the device is signed in to a unit.
  */
-export const assistantBackend: AssistantBackend = noBackend;
+export const assistantBackend: AssistantBackend = cloudAssistant;
 
 /**
  * Development builds only: "/tool <name> <json>" feeds a tool call straight to the confirm flow,

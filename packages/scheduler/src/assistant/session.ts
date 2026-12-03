@@ -6,17 +6,10 @@
 import { clockOf, dateOf, dayOfWeek } from '../time';
 import type { Minute, Platoon, Soldier, Task } from '../types';
 import { HE_DAYS, resolveToolCall, type ResolveData, type Resolution } from './resolve';
+import { systemPrompt, type AssistantContext } from './prompt';
 import { parseToolCall } from './tools';
 
-/** Only names and ids: no locations or operational details leave the phone. */
-export interface AssistantContext {
-  now: { date: string; time: string; weekday: string };
-  soldiers: Array<{ id: string; name: string; platoon: string; commander: boolean }>;
-  platoons: string[];
-  tasks: Array<{ id: string; name: string }>;
-  /** days that already have a schedule, for "tomorrow's shift" style requests */
-  scheduleDays: string[];
-}
+export { systemPrompt, type AssistantContext };
 
 export interface AssistantMessage {
   role: 'user' | 'assistant';
@@ -68,26 +61,6 @@ export function buildAssistantContext(
     tasks: data.tasks.filter((t) => !t.disabled).map((t) => ({ id: t.id, name: t.name })),
     scheduleDays: [...scheduleDays].sort(),
   };
-}
-
-export function systemPrompt(ctx: AssistantContext): string {
-  return [
-    'אתה עוזר לניהול שבצ"ק (שיבוץ חיילים למשמרות) בפלוגה. אתה לא משבץ בעצמך: אתה מתרגם בקשה בעברית לקריאה לכלי אחד או יותר, והמשתמש מאשר לפני שמשהו משתנה.',
-    'כללים:',
-    '- תמיד השתמש בכלים. לשאלות השתמש ב-answer_question, ולמידע חסר ב-ask_clarification. אל תמציא שמות, משימות או תאריכים.',
-    '- כתוב שמות של חיילים ומשימות בדיוק כמו ברשימות למטה כשאפשר. אם שם מתאים לכמה חיילים, שאל לאיזה מהם הכוונה.',
-    '- תאריכים בפורמט YYYY-MM-DD ושעות HH:mm. "מחר", "חמישי" וכו\' מחושבים מהתאריך הנוכחי. יום שבצ"ק מתחיל ב-06:00, כך ש-02:00 בלילה שייך ליום הקודם.',
-    '- "בין 2 ל-6" בהקשר של משמרות לילה פירושו 02:00-06:00.',
-    '- אם אילוץ מגביל שעות או משימה ולא נאמר תאריך, שאל "כל יום או רק מחר?".',
-    '- ענה בעברית, קצר.',
-    '',
-    `עכשיו: ${ctx.now.weekday} ${ctx.now.date} ${ctx.now.time}.`,
-    `מחלקות: ${ctx.platoons.join(', ')}.`,
-    `משימות: ${ctx.tasks.map((t) => t.name).join(', ')}.`,
-    `ימים עם שבצ"ק: ${ctx.scheduleDays.join(', ') || 'אין'}.`,
-    'חיילים (שם | מחלקה | מפקד):',
-    ...ctx.soldiers.map((s) => `${s.name} | ${s.platoon}${s.commander ? ' | מפקד' : ''}`),
-  ].join('\n');
 }
 
 /** Validate and resolve every tool call in a reply. Invalid calls become errors, never actions. */

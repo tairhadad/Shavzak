@@ -15,6 +15,7 @@ import { assistantBackend, devToolCall } from '@/data/assistant';
 import { useDrafts } from '@/data/drafts';
 import { applyResolvedAction, diffAssignments, resolveDataFor, runSolve } from '@/data/ops';
 import { useApp, useData, useUpdate } from '@/data/store';
+import { cloudConfigured, useAccount } from '@/sync';
 import { fullName, nowMinute, shortDayLabel, todayStr } from '@/ui/format';
 import { Button, Chip, Muted, Row, Text } from '@/ui/kit';
 import { colors, radius, space } from '@/ui/theme';
@@ -44,6 +45,8 @@ export default function AssistantScreen() {
   const [busy, setBusy] = useState(false);
   const scroll = useRef<ScrollViewInstance>(null);
   const devMode = typeof __DEV__ !== 'undefined' && __DEV__;
+  // re-render when the device signs in to a unit (assistantBackend.available reads the account store)
+  const connected = useAccount((s) => !!s.unit) && assistantBackend.available;
 
   const push = (m: Msg) => {
     setMsgs((x) => [...x, m]);
@@ -128,12 +131,15 @@ export default function AssistantScreen() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView ref={scroll} contentContainerStyle={{ padding: space.md, gap: space.sm, paddingBottom: space.xl }}>
-        {!assistantBackend.available ? (
+        {!connected ? (
           <View style={{ backgroundColor: colors.warnBg, borderRadius: radius, padding: space.md, gap: 4 }}>
-            <Text style={{ fontWeight: '700' }}>העוזר עוד לא מחובר</Text>
+            <Text style={{ fontWeight: '700' }}>העוזר לא מחובר</Text>
             <Muted>
-              העוזר צריך שרת שמחזיק את מפתח ה-AI, כדי שהמפתח לא יישב בתוך האפליקציה. השרת יתווסף בשלב הבא (התחברות וסנכרון). עד אז מוסיפים אילוצים במסך ״אילוצים״.
+              {cloudConfigured
+                ? 'העוזר עובד דרך השרת של היחידה. מתחברים ובוחרים יחידה במסך ״חשבון וסנכרון״ (גלגל השיניים למעלה).'
+                : 'העוזר צריך שרת שמחזיק את מפתח ה-AI, כדי שהמפתח לא יישב בתוך האפליקציה. האפליקציה הזו לא מחוברת לשרת, אז מוסיפים אילוצים במסך ״אילוצים״.'}
             </Muted>
+            {cloudConfigured ? <Button small kind="secondary" title="להתחברות" onPress={() => router.push('/account')} /> : null}
             {devMode ? <Muted style={{ fontSize: 12 }}>מצב פיתוח: אפשר לבדוק את כרטיסי האישור עם ‎/tool add_constraint {'{…}'}</Muted> : null}
           </View>
         ) : null}

@@ -1,6 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
-import type { ColorValue } from 'react-native';
+import { Pressable, View, type ColorValue } from 'react-native';
+import { pendingCount, useAccount } from '@/sync';
 import { colors } from '@/ui/theme';
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -9,11 +11,26 @@ const icon =
   (name: IconName) =>
   ({ color, size }: { color: ColorValue; size: number }) => <Ionicons name={name} color={typeof color === 'string' ? color : undefined} size={size} />;
 
+/** Gear in the header: account and sync. A dot shows when something needs attention. */
+function AccountButton() {
+  const alert = useAccount((s) => s.status === 'error' || !!s.conflictNotice);
+  const pending = useAccount((s) => pendingCount(s) > 0);
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="חשבון וסנכרון" hitSlop={10} onPress={() => router.push('/account')} style={{ paddingHorizontal: 14 }}>
+      <Ionicons name="settings-outline" size={22} color={colors.text} />
+      {alert || pending ? (
+        <View style={{ position: 'absolute', top: -2, right: 10, width: 9, height: 9, borderRadius: 5, backgroundColor: alert ? colors.danger : colors.warn }} />
+      ) : null}
+    </Pressable>
+  );
+}
+
 export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
         headerTitleAlign: 'center',
+        headerRight: () => <AccountButton />,
         tabBarActiveTintColor: colors.primary,
         tabBarLabelStyle: { fontSize: 11 },
         sceneStyle: { backgroundColor: colors.bg, direction: 'rtl' },

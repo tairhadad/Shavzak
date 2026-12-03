@@ -1,0 +1,6 @@
+# Minimal Supabase CLI config. `supabase link --project-ref <ref>` connects it to the cloud project.
+project_id = "shavzak"
+
+[functions.ai-assistant]
+# The gateway rejects calls without a valid user session before the function even runs.
+verify_jwt = true

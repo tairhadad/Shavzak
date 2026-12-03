@@ -3,11 +3,13 @@
   "private": true,
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/*",
+    "supabase"
   ],
   "scripts": {
     "test": "npm test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "sync:shared": "node scripts/sync-shared.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

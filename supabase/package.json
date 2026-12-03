@@ -1,0 +1,13 @@
+{
+  "name": "@shavzak/supabase",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@shavzak/scheduler": "*"
+  }
+}

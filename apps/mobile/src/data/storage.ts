@@ -1,6 +1,6 @@
 /**
- * Where app data is kept. Stage 2: on the device only (AsyncStorage).
- * Stage 5 replaces this adapter with Supabase sync without touching the screens.
+ * Where app data is kept on the device (AsyncStorage). It is always the working copy:
+ * src/sync pushes changes from it to the server and pulls other editors' changes into it.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createJSONStorage } from 'zustand/middleware';

@@ -101,10 +101,11 @@ export function Field({
   value: string;
   onChangeText: (v: string) => void;
   placeholder?: string;
-  keyboardType?: 'default' | 'numeric' | 'phone-pad';
+  keyboardType?: 'default' | 'numeric' | 'phone-pad' | 'email-address' | 'number-pad';
   error?: string;
   multiline?: boolean;
 }) {
+  const ltr = keyboardType === 'email-address' || keyboardType === 'number-pad';
   return (
     <View style={{ marginBottom: space.md }}>
       <Text style={{ fontSize: 13, color: colors.muted, marginBottom: 4 }}>{label}</Text>
@@ -115,6 +116,8 @@ export function Field({
         placeholder={placeholder}
         placeholderTextColor={colors.faint}
         keyboardType={keyboardType}
+        autoCapitalize={ltr ? 'none' : undefined}
+        autoCorrect={ltr ? false : undefined}
         multiline={multiline}
         style={{
           borderWidth: 1,
@@ -125,8 +128,8 @@ export function Field({
           backgroundColor: colors.card,
           fontSize: 15,
           color: colors.text,
-          textAlign: 'right',
-          writingDirection: 'rtl',
+          textAlign: ltr ? 'left' : 'right',
+          writingDirection: ltr ? 'ltr' : 'rtl',
         }}
       />
       {error ? <Text style={{ color: colors.danger, fontSize: 12, marginTop: 4 }}>{error}</Text> : null}
