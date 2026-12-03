@@ -11,7 +11,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { ASSISTANT_TOOLS, systemPrompt, type AssistantContext } from '../_shared/prompt.ts';
 import { checkRequest, type AssistantCallBody } from '../_shared/request.ts';
 
-const MODEL = 'claude-opus-5-5';
+// Sonnet 5.5: strong enough to turn a Hebrew request into a tool call, at about half the cost of Opus.
+const MODEL = 'claude-sonnet-5-5';
 const DAILY_LIMIT = Number(Deno.env.get('AI_DAILY_LIMIT') ?? '300'); // per unit
 const GLOBAL_DAILY_LIMIT = Number(Deno.env.get('AI_GLOBAL_DAILY_LIMIT') ?? '1000'); // whole project
 
