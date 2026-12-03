@@ -1,0 +1,40 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderShavzakHtml > matches the snapshot 1`] = `
+"<!DOCTYPE html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>שבצ"ק</title>
+<style>
+
+@page { size: A4 portrait; margin: 10mm; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font-family: 'Heebo', 'Assistant', Arial, 'Noto Sans Hebrew', sans-serif; color: #000; direction: rtl; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.page { width: 190mm; margin: 0 auto; }
+.page + .page { page-break-before: always; break-before: page; }
+.title { border: 2px solid #000; text-align: center; font-weight: 700; padding: 1mm 0; margin-bottom: 3mm; }
+table.block { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 3mm; page-break-inside: avoid; break-inside: avoid; }
+table.block td { border: 1px solid #000; text-align: center; vertical-align: middle; padding: 0.6mm 0.8mm; overflow-wrap: anywhere; }
+table.block td.task { font-weight: 700; border: none; border-left: 2px solid #000; text-align: right; padding-right: 1mm; }
+table.block td.gap { border: none; }
+table.block td.hours { font-size: 0.95em; }
+table.block td.body { line-height: 1.25; }
+.line { display: block; }
+.line.tint { margin: 0 -0.8mm; padding: 0 0.8mm; }
+.note { color: #cc0000; }
+.empty { text-align: center; color: #555; padding: 10mm 0; }
+</style>
+</head>
+<body>
+<section class="page" style="font-size:11pt">
+<div class="title">רביעי 02/12/2026</div>
+<table class="block"><colgroup><col style="width:13%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /></colgroup><tr><td class="task" rowspan="2">כרמל רכוב</td><td class="hours" colspan="2"><span dir="ltr">מ 10:00</span></td><td class="hours" colspan="2"><span dir="ltr">14:00-22:00</span></td><td class="hours" colspan="2"><span dir="ltr">22:00-06:00</span></td></tr><tr><td class="body" colspan="2" style="background:#cfe2f3"><span class="line">יקיר בלום מ-1</span><span class="line">גיא נשר מ-1</span></td><td class="body" colspan="2"><span class="line tint" style="background:#cfe2f3">יקיר בלום מ-1</span><span class="line tint" style="background:#d9ead3">נדב עמיר מ-5</span></td><td class="body" colspan="2"><span class="line">--</span></td></tr></table>
+<table class="block"><colgroup><col style="width:13%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /></colgroup><tr><td class="task" rowspan="2">תאנה</td><td class="hours" colspan="1"><span dir="ltr">06:00-10:00</span></td><td class="hours" colspan="1"><span dir="ltr">10:00-14:00</span></td><td class="hours" colspan="1"><span dir="ltr">14:00-18:00</span></td><td class="hours" colspan="1"><span dir="ltr">18:00-22:00</span></td><td class="hours" colspan="1"><span dir="ltr">22:00-02:00</span></td><td class="hours" colspan="1"><span dir="ltr">02:00-06:00</span></td></tr><tr><td class="body" colspan="1"><span class="line">--</span></td><td class="body" colspan="1" style="background:#d9ead3"><span class="line">איתי סופר מ-5</span></td><td class="body" colspan="1"><span class="line">--</span></td><td class="body" colspan="1"><span class="line">--</span></td><td class="body" colspan="1"><span class="line">--</span></td><td class="body" colspan="1"><span class="line">--</span></td></tr></table>
+<table class="block"><colgroup><col style="width:13%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /><col style="width:14.5000%" /></colgroup><tr><td class="task" rowspan="2">ק מוצב</td><td class="hours" colspan="6"><span dir="ltr">מ 10:00</span></td></tr><tr><td class="body" colspan="6" style="background:#f4cccc"><span class="line note">איתי סופר עד 18:00 ואז אוריאל שורקי</span></td></tr></table>
+</section>
+</body>
+</html>"
+`;

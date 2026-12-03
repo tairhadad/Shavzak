@@ -57,3 +57,9 @@ export function isValidClock(t: string): boolean {
 export const LEVEL_LABELS: Record<number, string> = { 0: 'לוחם', 1: 'מפקד', 2: 'קצין' };
 
 export const KIND_LABELS: Record<string, string> = { home: 'בבית', leave: 'חופשה', sick: 'גימלים', course: 'קורס', other: 'לא זמין' };
+
+/** Current local wall-clock time as scheduler minutes (same "as if UTC" model as the solver). */
+export function nowMinute(): number {
+  const d = new Date();
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()) / 60000;
+}

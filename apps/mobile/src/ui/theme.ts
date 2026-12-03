@@ -18,7 +18,8 @@ export const colors = {
 };
 
 /** fallback platoon colours, like the printed schedule (blue, green, yellow, …) */
-export const PLATOON_PALETTE = ['#cfe2f3', '#d9ead3', '#fff2cc', '#f4cccc', '#e6d0ec', '#d0e0e3', '#fce5cd', '#ead1dc'];
+// order matches the printed sample (מ-1 blue, מ-5 green, מ-9 yellow); light red is kept for notes
+export const PLATOON_PALETTE = ['#cfe2f3', '#d9ead3', '#fff2cc', '#e6d0ec', '#d0e0e3', '#fce5cd', '#ead1dc', '#e2e2e2'];
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 };
 export const radius = 10;

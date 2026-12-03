@@ -116,6 +116,13 @@ export default function BoardScreen() {
         <Row>
           <Button title="שבץ אוטומטית" onPress={autoSolve} busy={busy} style={{ flex: 1 }} />
           <Button title="פרסם" kind="secondary" onPress={doPublish} disabled={busy || !rec.assignments.length} style={{ flex: 1 }} />
+          <Button
+            title="ייצא PDF"
+            kind="secondary"
+            onPress={() => router.push({ pathname: '/export', params: { key: rec.key } })}
+            disabled={busy || !rec.assignments.length}
+            style={{ flex: 1 }}
+          />
         </Row>
         {showIssues ? <Issues violations={violations} unfilled={rec.unfilled} /> : null}
         {period.days.length > 1 ? (

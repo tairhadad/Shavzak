@@ -35,6 +35,7 @@ export default function RootLayout() {
             <Stack.Screen name="task/[id]" options={{ presentation: 'modal', title: 'משימה' }} />
             <Stack.Screen name="leave" options={{ presentation: 'modal', title: 'יציאה הביתה' }} />
             <Stack.Screen name="import" options={{ presentation: 'modal', title: 'ייבוא מהאקסל' }} />
+            <Stack.Screen name="export" options={{ presentation: 'modal', title: 'ייצוא PDF' }} />
           </Stack>
         )}
       </View>
