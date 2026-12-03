@@ -16,7 +16,6 @@ const MODEL = 'claude-sonnet-5-5';
 const DAILY_LIMIT = Number(Deno.env.get('AI_DAILY_LIMIT') ?? '300'); // per unit
 const GLOBAL_DAILY_LIMIT = Number(Deno.env.get('AI_GLOBAL_DAILY_LIMIT') ?? '1000'); // whole project
 
-const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -60,6 +59,14 @@ Deno.serve(async (req) => {
   const { data: allowed, error: quotaError } = await supabase.rpc('ai_take_quota', { p_unit: body.unitId, p_daily_limit: DAILY_LIMIT, p_global_limit: GLOBAL_DAILY_LIMIT });
   if (quotaError) return fail(403, 'אין הרשאה ליחידה הזו.');
   if (!allowed) return fail(429, 'הגעתם למכסת הבקשות היומית לעוזר. אפשר להמשיך מחר.');
+
+  // Created per request so a missing key gives a clear error instead of a function that fails to boot.
+  const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
+  if (!apiKey) {
+    console.error('ANTHROPIC_API_KEY is not set');
+    return fail(500, 'העוזר לא מוגדר כראוי בשרת (חסר מפתח AI).');
+  }
+  const anthropic = new Anthropic({ apiKey });
 
   try {
     const response = await anthropic.beta.messages.create({
