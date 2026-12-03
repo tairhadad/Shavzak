@@ -6,7 +6,12 @@
 
 - Node 22.13 ומעלה (דרישה של Expo SDK 58), ו-`npm install` בתיקיית הריפו.
 - JDK 17, ו-`JAVA_HOME` מצביע עליו.
-- Android SDK, ו-`ANDROID_HOME` מצביע עליו.
+- Android SDK, ו-`ANDROID_HOME` מצביע עליו, ובתוכו CMake 4 ומעלה (Android Studio > SDK Manager > SDK Tools > CMake). סקריפט הבנייה בוחר אוטומטית את הגרסה החדשה ביותר.
+- **ב-Windows: תמיכה בנתיבים ארוכים** (פעם אחת, ב-PowerShell כמנהל, ואז הפעלה מחדש של המחשב). בלי זה הבנייה נכשלת עם `Filename longer than 260 characters`:
+
+  ```powershell
+  New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force
+  ```
 
 ## מפתח חתימה (פעם אחת)
 
@@ -41,7 +46,7 @@
 | --- | --- | --- |
 | `npm run build:apk` | `android/app/build/outputs/apk/release/app-release.apk` | שליחה והתקנה ישירה בטלפון |
 | `npm run build:aab` | `android/app/build/outputs/bundle/release/app-release.aab` | העלאה ל-Google Play |
-| `npm run build:apk:test` | APK חתום במפתח debug | בדיקה מקומית בלבד, לא להפצה |
+| `npm run build:apk:test` | APK חתום במפתח debug, רק לטלפונים מודרניים (arm64), מהיר יותר | בדיקה מקומית בלבד, לא להפצה |
 
 בלי הגדרות המפתח, `build:apk` מייצר APK לא חתום שאי אפשר להתקין. זה מכוון, כדי שלא תצא בטעות גרסה חתומה במפתח הציבורי של debug.
 

@@ -45,7 +45,7 @@
     "prebuild:android": "expo prebuild --platform android --clean --no-install",
     "build:apk": "npm run prebuild:android && node scripts/gradle.js assembleRelease",
     "build:aab": "npm run prebuild:android && node scripts/gradle.js bundleRelease",
-    "build:apk:test": "npm run prebuild:android && node scripts/gradle.js assembleRelease -PshavzakAllowDebugSigning=true",
+    "build:apk:test": "npm run prebuild:android && node scripts/gradle.js assembleRelease -PshavzakAllowDebugSigning=true -PreactNativeArchitectures=arm64-v8a",
     "test": "vitest run"
   },
   "private": true
