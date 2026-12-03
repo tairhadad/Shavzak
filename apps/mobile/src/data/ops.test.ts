@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { AppData } from './model';
 import {
   addAvailability,
+  applyResolvedAction,
+  diffAssignments,
+  removeConstraint,
+  setConstraintHard,
   contextFor,
   duplicateTask,
   getOrCreateSchedule,
@@ -170,3 +174,48 @@ function periodKeyOf(d: AppData) {
 function find(d: AppData, key: string, id: string) {
   return d.schedules[key].assignments.find((a) => a.id === id);
 }
+
+describe('constraints and AI actions', () => {
+  it('adds an AI constraint with its source and request, toggles and removes it', () => {
+    let d = applyResolvedAction(base(), { kind: 'add_constraint', constraint: { type: 'no_night', soldierId: 'a', hard: true } }, 'א לא בלילות');
+    expect(d.constraints).toEqual([expect.objectContaining({ type: 'no_night', soldierId: 'a', source: 'ai', originalText: 'א לא בלילות' })]);
+    const id = d.constraints[0].id;
+    d = setConstraintHard(d, id, false);
+    expect(d.constraints[0].hard).toBe(false);
+    expect(removeConstraint(d, id).constraints).toEqual([]);
+  });
+
+  it('applies availability, task update and new task', () => {
+    let d = applyResolvedAction(base(), { kind: 'set_availability', items: [{ soldierId: 'a', from: 1, to: 2, kind: 'home' }] }, 'x');
+    expect(d.availability).toEqual([expect.objectContaining({ soldierId: 'a', kind: 'home' })]);
+    d = applyResolvedAction(d, { kind: 'update_task', taskId: 't2', patch: { shiftDurationMin: 180, requiredSoldiers: 2 } }, 'x');
+    expect(d.tasks.find((t) => t.id === 't2')).toMatchObject({ shiftDurationMin: 180, requiredSoldiers: 2, name: 'שער' });
+    d = applyResolvedAction(d, { kind: 'create_task', task: { ...task('x'), name: 'עמדה מזרחית' } }, 'x');
+    expect(sortedTasks(d.tasks).at(-1)).toMatchObject({ name: 'עמדה מזרחית', order: 2 });
+  });
+
+  it('replaces a soldier in a shift (locked) or swaps two assignments', () => {
+    const d = runSolve(base(), period(base())).data;
+    const key = periodKeyOf(d);
+    const [x, y] = d.schedules[key].assignments;
+    const free = d.soldiers.find((s) => !d.schedules[key].assignments.some((a) => a.shiftId === x.shiftId && a.soldierId === s.id))!;
+    const replaced = applyResolvedAction(d, { kind: 'swap', aId: x.id, replaceWith: free.id }, 'x');
+    expect(replaced.schedules[key].assignments.find((a) => a.shiftId === x.shiftId)).toMatchObject({ soldierId: free.id, locked: true });
+    const swapped = applyResolvedAction(d, { kind: 'swap', aId: x.id, bId: y.id }, 'x');
+    expect(swapped.schedules[key].assignments.find((a) => a.shiftId === x.shiftId)?.soldierId).toBe(y.soldierId);
+  });
+
+  it('diffs two versions of a schedule by soldier', () => {
+    const d = runSolve(base(), period(base())).data;
+    const key = periodKeyOf(d);
+    const before = d.schedules[key];
+    const [x] = before.assignments;
+    const after = { ...before, assignments: before.assignments.map((a) => (a.id === x.id ? { ...a, soldierId: 'zz' } : a)) };
+    const diff = diffAssignments(before, after);
+    expect(diff).toEqual([
+      { soldierId: x.soldierId, removed: [expect.objectContaining({ id: x.shiftId })], added: [] },
+      { soldierId: 'zz', removed: [], added: [expect.objectContaining({ id: x.shiftId })] },
+    ]);
+    expect(diffAssignments(before, before)).toEqual([]);
+  });
+});

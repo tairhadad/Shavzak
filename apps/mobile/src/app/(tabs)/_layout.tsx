@@ -15,7 +15,7 @@ export default function TabsLayout() {
       screenOptions={{
         headerTitleAlign: 'center',
         tabBarActiveTintColor: colors.primary,
-        tabBarLabelStyle: { fontSize: 12 },
+        tabBarLabelStyle: { fontSize: 11 },
         sceneStyle: { backgroundColor: colors.bg, direction: 'rtl' },
       }}
     >
@@ -23,6 +23,8 @@ export default function TabsLayout() {
       <Tabs.Screen name="home" options={{ title: 'מי בבית', tabBarIcon: icon('home-outline') }} />
       <Tabs.Screen name="tasks" options={{ title: 'משימות', tabBarIcon: icon('list-outline') }} />
       <Tabs.Screen name="soldiers" options={{ title: 'חיילים', tabBarIcon: icon('people-outline') }} />
+      <Tabs.Screen name="constraints" options={{ title: 'אילוצים', tabBarIcon: icon('options-outline') }} />
+      <Tabs.Screen name="assistant" options={{ title: 'עוזר', headerTitle: 'עוזר AI', tabBarIcon: icon('chatbubbles-outline') }} />
     </Tabs>
   );
 }

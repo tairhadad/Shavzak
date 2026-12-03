@@ -8,6 +8,9 @@ import {
   solve,
   swapAssignments,
   type Assignment,
+  type Constraint,
+  type ResolveData,
+  type ResolvedAction,
   type Availability,
   type Period,
   type Platoon,
@@ -237,4 +240,85 @@ export function publish(data: AppData, key: string): AppData {
   const rec = data.schedules[key];
   if (!rec) return data;
   return { ...data, schedules: { ...data.schedules, [key]: { ...rec, status: 'published', version: rec.version + 1, publishedAt: Date.now(), updatedAt: Date.now() } } };
+}
+
+// ---------- constraints ----------
+
+export function upsertConstraint(data: AppData, c: Constraint): AppData {
+  const exists = data.constraints.some((x) => x.id === c.id);
+  return { ...data, constraints: exists ? data.constraints.map((x) => (x.id === c.id ? c : x)) : [...data.constraints, c] };
+}
+
+export function removeConstraint(data: AppData, id: string): AppData {
+  return { ...data, constraints: data.constraints.filter((c) => c.id !== id) };
+}
+
+export function setConstraintHard(data: AppData, id: string, hard: boolean): AppData {
+  return { ...data, constraints: data.constraints.map((c) => (c.id === id ? { ...c, hard } : c)) };
+}
+
+// ---------- AI assistant ----------
+
+/** Everything the assistant resolver needs: data plus every stored shift/assignment. */
+export function resolveDataFor(data: AppData): ResolveData {
+  const recs = Object.values(data.schedules);
+  return {
+    platoons: data.platoons,
+    soldiers: data.soldiers,
+    tasks: data.tasks,
+    settings: data.settings,
+    availability: data.availability,
+    shifts: recs.flatMap((r) => r.shifts),
+    assignments: recs.flatMap((r) => r.assignments),
+  };
+}
+
+function recordWithAssignment(data: AppData, assignmentId: string): ScheduleRecord | undefined {
+  return Object.values(data.schedules).find((r) => r.assignments.some((a) => a.id === assignmentId));
+}
+
+/** Apply an action the user approved. AI-made constraints keep the original request. */
+export function applyResolvedAction(data: AppData, action: ResolvedAction, originalText: string): AppData {
+  switch (action.kind) {
+    case 'add_constraint':
+      return upsertConstraint(data, { ...action.constraint, id: newId('c'), source: 'ai', originalText: action.constraint.originalText ?? originalText });
+    case 'set_availability':
+      return addAvailability(data, action.items);
+    case 'update_task':
+      return { ...data, tasks: data.tasks.map((t) => (t.id === action.taskId ? { ...t, ...action.patch } : t)) };
+    case 'create_task':
+      return upsertTask(data, { ...action.task, id: newId('task'), order: 0 });
+    case 'swap': {
+      const rec = recordWithAssignment(data, action.aId);
+      if (!rec) return data;
+      if (action.bId) return swap(data, rec.key, action.aId, action.bId);
+      const to = action.replaceWith!;
+      return updateAssignments(data, rec.key, (r) =>
+        r.assignments.map((a) => (a.id === action.aId ? { ...a, id: `${a.shiftId}#${to}`, soldierId: to, locked: true } : a)),
+      );
+    }
+  }
+}
+
+export interface MoveDiff {
+  soldierId: string;
+  removed: Shift[];
+  added: Shift[];
+}
+
+/** Who moved between two versions of a schedule. */
+export function diffAssignments(before: ScheduleRecord | undefined, after: ScheduleRecord): MoveDiff[] {
+  const shiftOf = new Map([...(before?.shifts ?? []), ...after.shifts].map((s) => [s.id, s]));
+  const key = (a: Assignment) => `${a.soldierId}@${a.shiftId}`;
+  const was = new Set((before?.assignments ?? []).map(key));
+  const now = new Set(after.assignments.map(key));
+  const per = new Map<string, MoveDiff>();
+  const get = (id: string) => per.get(id) ?? per.set(id, { soldierId: id, removed: [], added: [] }).get(id)!;
+  for (const a of before?.assignments ?? []) if (!now.has(key(a)) && shiftOf.has(a.shiftId)) get(a.soldierId).removed.push(shiftOf.get(a.shiftId)!);
+  for (const a of after.assignments) if (!was.has(key(a))) get(a.soldierId).added.push(shiftOf.get(a.shiftId)!);
+  for (const d of per.values()) {
+    d.removed.sort((x, y) => x.start - y.start);
+    d.added.sort((x, y) => x.start - y.start);
+  }
+  return [...per.values()];
 }

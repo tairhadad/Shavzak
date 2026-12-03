@@ -7,3 +7,19 @@ export { validate, countBySeverity } from './validate';
 export { solve } from './solve';
 export { importWorkbook, controlEntriesToAssignments, type WorkbookImport, type ControlEntry, type SheetRows } from './import/excel';
 export { cellCandidates, assignManually, swapAssignments, roleFor, type CellCandidate } from './manual';
+export { describeConstraint, describeWho, describeDates, CONSTRAINT_TYPE_LABELS, type DescribeData } from './describe';
+export { normalizeHe, matchSoldier, matchTask, matchPlatoon, type Match } from './assistant/match';
+export { ASSISTANT_TOOLS, TOOL_INPUTS, CONSTRAINT_TYPES, parseToolCall, type ToolCall, type ToolName, type ToolInput } from './assistant/tools';
+export { resolveToolCall, leastRest, freeAt, shiftLabel, HE_DAYS, type ResolveData, type ResolvedAction, type Resolution, type NewConstraint } from './assistant/resolve';
+export {
+  buildAssistantContext,
+  systemPrompt,
+  interpretReply,
+  noBackend,
+  AssistantUnavailableError,
+  type AssistantBackend,
+  type AssistantContext,
+  type AssistantMessage,
+  type AssistantReply,
+  type AssistantRequest,
+} from './assistant/session';
