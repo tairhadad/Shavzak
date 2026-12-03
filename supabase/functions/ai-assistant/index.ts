@@ -4,7 +4,7 @@
  *
  * Secrets (set with `supabase secrets set`, never in the app or git):
  *   ANTHROPIC_API_KEY
- * Provided by Supabase automatically: SUPABASE_URL, SUPABASE_ANON_KEY.
+ * Provided by Supabase automatically: SUPABASE_URL (and SUPABASE_ANON_KEY on projects with legacy keys).
  */
 import Anthropic from 'npm:@anthropic-ai/sdk@1.16.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
@@ -45,8 +45,12 @@ Deno.serve(async (req) => {
     return fail(400, 'בקשה לא תקינה.');
   }
 
-  // The caller's own token: RLS and the membership check run as them.
-  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+  // The caller's own token: RLS and the membership check run as them. The public key is the legacy
+  // anon key when Supabase still provides it, else the publishable key the app sent (public by design;
+  // access is decided by the user's token above, not by this key).
+  const publicKey = Deno.env.get('SUPABASE_ANON_KEY') || req.headers.get('apikey');
+  if (!publicKey) return fail(401, 'נדרשת התחברות.');
+  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, publicKey, {
     global: { headers: { Authorization: auth } },
     auth: { persistSession: false },
   });
