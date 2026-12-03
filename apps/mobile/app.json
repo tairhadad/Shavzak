@@ -52,7 +52,8 @@
           }
         }
       ],
-      "./plugins/withReleaseSigning"
+      "./plugins/withReleaseSigning",
+      "./plugins/withShortNativePaths"
     ],
     "scheme": "shavzak",
     "extra": {
