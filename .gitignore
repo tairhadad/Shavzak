@@ -11,8 +11,8 @@ coverage/
 supabase/.dashboard/
 
 # Real unit data (soldiers' names): kept on the computer, never in git
-docs/reference/*.xlsx
-docs/reference/*.pdf
+docs/reference/*
+!docs/reference/SPEC.md
 
 # Native (C++) build output on Windows, see apps/mobile/plugins/withShortNativePaths.js
 .cxx/
