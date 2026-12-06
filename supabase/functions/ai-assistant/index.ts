@@ -92,8 +92,10 @@ Deno.serve(async (req) => {
             output_config: { effort: 'medium' },
             system: scheduleReaderPrompt(body.context),
             tools: [SCHEDULE_READER_TOOL as unknown as Anthropic.Beta.BetaTool],
-            tool_choice: { type: 'tool', name: SCHEDULE_READER_TOOL_NAME },
-            messages: [{ role: 'user', content: [fileBlock(body.file), { type: 'text', text: 'קרא את השבצ״ק שבקובץ.' }] }],
+            // Sonnet 5.5 rejects a forced tool_choice (400), so the call is asked for in the prompt and the
+            // app checks that it came back.
+            tool_choice: { type: 'auto' },
+            messages: [{ role: 'user', content: [fileBlock(body.file), { type: 'text', text: `קרא את השבצ״ק שבקובץ והחזר אותו בקריאה אחת לכלי ${SCHEDULE_READER_TOOL_NAME}.` }] }],
           })
         : await anthropic.beta.messages.create({
             ...common,
