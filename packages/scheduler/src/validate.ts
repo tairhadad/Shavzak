@@ -66,7 +66,7 @@ export function validate(data: SchedulingData, shifts: Shift[], assignments: Ass
     else if (headcount > task.requiredSoldiers + 0.01)
       out.push(v('OVERSTAFFED', 'error', `${label}: ${fmtCount(headcount)}/${task.requiredSoldiers} חיילים`, [shift.id], []));
     const soldiers = uniq(its.map((it) => it.a.soldierId)).map((id) => ctx.soldiers.get(id)).filter(Boolean) as Soldier[];
-    const cov = roleCoverage(task, soldiers);
+    const cov = roleCoverage(task, soldiers, shift.start);
     if (!cov.ok) {
       for (const d of cov.missing) {
         if (d.kind === 'commander')

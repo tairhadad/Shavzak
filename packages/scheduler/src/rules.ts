@@ -1,8 +1,8 @@
 /**
  * Rule logic shared by the validator and the solver.
  */
-import { MIN_PER_DAY, at, dateOf, overlaps, parseClock, windowOccurrences } from './time';
-import type { Availability, Constraint, Minute, Settings, Shift, Soldier, Task } from './types';
+import { MIN_PER_DAY, at, dateOf, minuteOfDay, overlaps, parseClock, windowOccurrences } from './time';
+import type { Availability, Constraint, Minute, QualificationRequirement, Settings, Shift, Soldier, Task, TimeWindow } from './types';
 
 export interface BlockedInterval {
   from: Minute;
@@ -112,8 +112,8 @@ export function minCommanderLevel(task: Task): number {
 }
 
 /** Can the given soldiers fill the task's special roles disjointly? (Hall's condition over role groups) */
-export function roleCoverage(task: Task, soldiers: Soldier[]): { ok: boolean; missing: RoleDemand[] } {
-  const demands = roleDemands(task);
+export function roleCoverage(task: Task, soldiers: Soldier[], start?: Minute): { ok: boolean; missing: RoleDemand[] } {
+  const demands = roleDemands(task, start);
   const missing: RoleDemand[] = [];
   for (const d of demands) {
     const n = soldiers.filter(d.accepts).length;
@@ -139,13 +139,28 @@ export interface RoleDemand {
   accepts: (s: Soldier) => boolean;
 }
 
-export function roleDemands(task: Task): RoleDemand[] {
+/** Is a shift starting at `start` inside the window? Windows may cross midnight; from == to means all day. */
+export function startsInWindow(w: TimeWindow, start: Minute): boolean {
+  const t = minuteOfDay(start);
+  const a = parseClock(w.from);
+  const b = parseClock(w.to);
+  if (a === b) return true;
+  return a < b ? t >= a && t < b : t >= a || t < b;
+}
+
+/** Qualification requirements that apply to a shift starting at `start` (all of them when no start is given). */
+export function qualificationsAt(task: Task, start?: Minute): QualificationRequirement[] {
+  return (task.requiredQualifications ?? []).filter((q) => q.count > 0 && (!q.window || start === undefined || startsInWindow(q.window, start)));
+}
+
+/** Special roles a shift of `task` needs; `start` limits qualifications that have hours. */
+export function roleDemands(task: Task, start?: Minute): RoleDemand[] {
   const out: RoleDemand[] = [];
   const lvl = minCommanderLevel(task);
   if (task.requiredCommanders > 0)
     out.push({ kind: 'commander', count: task.requiredCommanders, accepts: (s) => s.commanderLevel >= lvl });
   if (task.requiredDrivers > 0) out.push({ kind: 'driver', count: task.requiredDrivers, accepts: (s) => s.isDriver });
-  for (const q of task.requiredQualifications ?? []) {
+  for (const q of qualificationsAt(task, start)) {
     if (q.count > 0) out.push({ kind: 'qualification', tag: q.tag, count: q.count, accepts: (s) => s.qualifications.includes(q.tag) });
   }
   return out;

@@ -49,6 +49,8 @@ export interface TimeWindow {
 export interface QualificationRequirement {
   tag: string;
   count: number;
+  /** only for shifts that start inside this window (may cross midnight), e.g. a medic at night */
+  window?: TimeWindow;
 }
 
 export interface Task {

@@ -73,7 +73,7 @@ export function roleFor(data: SchedulingData, shift: Shift, soldier: Soldier, as
   const task = data.tasks.find((t) => t.id === shift.taskId);
   if (!task) return 'soldier';
   const others = assignments.filter((a) => a.shiftId === shift.id && a.soldierId !== soldier.id);
-  for (const d of roleDemands(task)) {
+  for (const d of roleDemands(task, shift.start)) {
     if (d.kind === 'qualification' || !d.accepts(soldier)) continue;
     const have = others.filter((a) => a.role === d.kind).length;
     if (have < d.count) return d.kind;

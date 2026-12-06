@@ -194,11 +194,41 @@ describe('solve — task variety across days', () => {
     // one spare soldier: with the cook fixed to gate, 12 would force someone to repeat
     const crew = [...soldiers, ...team(1)];
     const cook = crew[0].id;
-    const constraints: Constraint[] = [{ id: 'c1', type: 'only_task', soldierId: cook, taskIds: ['gate'], hard: true }];
+    const constraints: Constraint[] = [{ id: 'c1', type: 'only_task', soldierId: cook, taskIds: ['gate'], hard: true, source: 'manual' }];
     const one = dayOne({ constraints, soldiers: crew });
     expect(one.taskOf.get(cook)).toBe('gate');
     const r = solve(input({ soldiers: crew, tasks, constraints, ...one.history }), FAST);
     expect(tasksToday(r).get(cook)).toBe('gate');
     expect(r.score.repeats).toBe(0); // the fixed soldier's repeat is not counted
+  });
+});
+
+describe('solve — qualification needed only at some hours', () => {
+  const medicNight = task({
+    id: 'patrol',
+    shiftDurationMin: 480,
+    requiredSoldiers: 2,
+    requiredQualifications: [{ tag: 'חובש', count: 1, window: { from: '22:00', to: '06:00' } }],
+  });
+  const medic = soldier({ id: 'medic', qualifications: ['חובש'] });
+  const soldiers = [medic, ...team(8)];
+
+  it('puts the medic on the night shift and does not demand one by day', () => {
+    const r = solve(input({ soldiers, tasks: [medicNight] }), FAST);
+    expect(r.unfilled).toEqual([]);
+    expect(errors(r)).toEqual([]);
+    const night = r.shifts.find((s) => s.start === at('2026-12-02', '22:00'))!;
+    expect(r.assignments.filter((a) => a.shiftId === night.id).map((a) => a.soldierId)).toContain('medic');
+  });
+
+  it('validation flags a night shift without a medic, not a day shift', () => {
+    const shifts = generateShifts([medicNight], period.from, period.to, settings);
+    const others = soldiers.slice(1);
+    const assignments: Assignment[] = shifts.flatMap((s, i) =>
+      [others[2 * i], others[2 * i + 1]].map((x) => ({ id: `${s.id}#${x.id}`, shiftId: s.id, soldierId: x.id, role: 'soldier' as const, locked: false })),
+    );
+    const v = validate({ ...data({}), soldiers, tasks: [medicNight] }, shifts, assignments).filter((x) => x.code === 'NO_QUALIFICATION');
+    expect(v).toHaveLength(1);
+    expect(v[0].shiftIds).toEqual([shifts.find((s) => s.start === at('2026-12-02', '22:00'))!.id]);
   });
 });

@@ -14,6 +14,7 @@ import {
   minCommanderLevel,
   requiredRestAfter,
   shiftBreaksConstraint,
+  startsInWindow,
   weightedHours,
 } from './rules';
 import { generateShifts } from './shifts';
@@ -171,7 +172,11 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     const seats: Seat[] = [];
     for (let i = 0; i < task.requiredCommanders; i++) seats.push({ kind: 'commander' });
     for (let i = 0; i < task.requiredDrivers; i++) seats.push({ kind: 'driver' });
-    for (const q of task.requiredQualifications ?? []) for (let i = 0; i < q.count; i++) seats.push({ kind: 'qualification', tag: q.tag });
+    // a qualification with hours is needed when any shift of the unit starts inside them
+    for (const q of task.requiredQualifications ?? []) {
+      if (q.window && !shifts.some((s) => startsInWindow(q.window!, s.start))) continue;
+      for (let i = 0; i < q.count; i++) seats.push({ kind: 'qualification', tag: q.tag });
+    }
     while (seats.length < task.requiredSoldiers) seats.push({ kind: 'general' });
     const perDay = new Map<string, number>();
     for (const s of shifts) perDay.set(s.day, (perDay.get(s.day) ?? 0) + 1);

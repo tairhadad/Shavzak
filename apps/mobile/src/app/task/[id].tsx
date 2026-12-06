@@ -6,6 +6,7 @@ import { isTaskNameTaken, newId, removeTask, upsertTask } from '@/data/ops';
 import { useData, useUpdate } from '@/data/store';
 import { confirm } from '@/ui/confirm';
 import { isValidClock } from '@/ui/format';
+import { formatQuals, parseQuals } from '@/data/quals';
 import { Button, Chip, Choice, Field, Muted, Row, SwitchRow, Text, Title } from '@/ui/kit';
 import { colors, space } from '@/ui/theme';
 
@@ -13,18 +14,6 @@ const DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 
 const num = (s: string) => (s.trim() === '' ? NaN : Number(s.replace(',', '.')));
 const str = (n: number | undefined) => (n === undefined ? '' : String(n));
-
-/** "חובש:1, קשר:2" ⇄ [{tag, count}] */
-function parseQuals(s: string): { tag: string; count: number }[] | null {
-  const out: { tag: string; count: number }[] = [];
-  for (const part of s.split(/[,،]/).map((x) => x.trim()).filter(Boolean)) {
-    const [tag, c] = part.split(':').map((x) => x.trim());
-    const count = c === undefined ? 1 : Number(c);
-    if (!tag || !Number.isInteger(count) || count < 1) return null;
-    out.push({ tag, count });
-  }
-  return out;
-}
 
 export default function TaskForm() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -43,7 +32,7 @@ export default function TaskForm() {
   const [commanders, setCommanders] = useState(str(t?.requiredCommanders ?? 0));
   const [minLevel, setMinLevel] = useState<1 | 2>(t?.minCommanderLevel ?? 1);
   const [drivers, setDrivers] = useState(str(t?.requiredDrivers ?? 0));
-  const [quals, setQuals] = useState((t?.requiredQualifications ?? []).map((q) => `${q.tag}:${q.count}`).join(', '));
+  const [quals, setQuals] = useState(formatQuals(t?.requiredQualifications));
   const [rest, setRest] = useState(t?.restAfterMin === undefined ? '' : str(t.restAfterMin / 60));
   const [showInPrint, setShow] = useState(t?.showInPrint ?? true);
   const [allowed, setAllowed] = useState<string[]>(t?.allowedPlatoons ?? []);
@@ -65,7 +54,7 @@ export default function TaskForm() {
     soldiers: !(Number.isInteger(nSoldiers) && nSoldiers >= 1) ? 'מספר שלם, לפחות 1' : undefined,
     commanders: !(Number.isInteger(nCmd) && nCmd >= 0) ? 'מספר שלם' : undefined,
     drivers: !(Number.isInteger(nDrv) && nDrv >= 0) ? 'מספר שלם' : undefined,
-    quals: parsedQuals === null ? 'פורמט: חובש:1, קשר:1' : undefined,
+    quals: parsedQuals === null ? 'פורמט: חובש:1, קשר:1 22:00-06:00 (השעות לא חובה)' : undefined,
     sum: nCmd + nDrv + qualCount > nSoldiers ? 'מפקדים + נהגים + הכשרות לא יכולים לעבור את מספר החיילים' : undefined,
     rest: rest.trim() && !(num(rest) >= 0) ? 'מספר שעות' : undefined,
     weight: !(num(weight) > 0) ? 'מספר חיובי' : undefined,
@@ -154,7 +143,8 @@ export default function TaskForm() {
         <Choice<1 | 2> label="טיב מפקד" options={[{ value: 1, label: 'מפקד ומעלה' }, { value: 2, label: 'קצין' }]} value={minLevel} onChange={setMinLevel} />
       ) : null}
       <Field label="נהגים" value={drivers} onChangeText={setDrivers} keyboardType="numeric" error={e('drivers')} />
-      <Field label="הכשרות נדרשות" value={quals} onChangeText={setQuals} placeholder="חובש:1, קשר:1" error={e('quals') ?? e('sum')} />
+      <Field label="הכשרות נדרשות" value={quals} onChangeText={setQuals} placeholder="חובש:1, קשר:1 22:00-06:00" error={e('quals') ?? e('sum')} />
+      <Muted style={{ fontSize: 12, marginTop: -4 }}>עם שעות: רק משמרות שמתחילות בשעות האלה צריכות את ההכשרה (למשל חובש בלילה).</Muted>
       <Text style={{ fontSize: 13, color: colors.muted, marginBottom: 4 }}>מחלקות מותרות (ריק = כולן)</Text>
       <Row style={{ flexWrap: 'wrap', marginBottom: space.md }} gap={6}>
         {data.platoons.map((p) => (

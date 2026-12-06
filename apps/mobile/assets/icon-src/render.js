@@ -11,11 +11,11 @@ const OUT = path.join(__dirname, '..');
 const FONT = "Arial, 'Segoe UI', sans-serif";
 
 const BG = `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-  <stop offset="0" stop-color="#2f76dc"/><stop offset="1" stop-color="#15428c"/></linearGradient></defs>
+  <stop offset="0" stop-color="#3a3a3a"/><stop offset="1" stop-color="#262626"/></linearGradient></defs>
   <rect width="1024" height="1024" fill="url(#g)"/>`;
 
 /** The mark, drawn on a 1024 canvas around the centre; `scale` shrinks it for the adaptive safe zone. */
-function mark(scale, color = '#ffffff', accent = '#ffc53d') {
+function mark(scale, color = '#ffffff', accent = "#ffffff") {
   const cells = [0, 1, 2, 3]
     .map((i) => `<rect x="${222 + i * 150}" y="590" width="130" height="92" rx="22" fill="${i === 1 ? accent : color}" opacity="${i === 1 ? 1 : 0.35}"/>`)
     .join('');
