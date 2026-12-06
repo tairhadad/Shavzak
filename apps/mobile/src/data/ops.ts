@@ -2,7 +2,10 @@
  * Pure operations on AppData. The store calls these; tests call them directly.
  */
 import {
+  REPORT_PREFIX,
+  addDays,
   assignManually,
+  dateToMin,
   generateShifts,
   publicationPeriod,
   solve,
@@ -18,6 +21,8 @@ import {
   type Soldier,
   type SolveResult,
   type Task,
+  type HistoryDay,
+  type PresenceImport,
   type WorkbookImport,
 } from '@shavzak/scheduler';
 import { periodKey, type AppData, type ScheduleRecord } from './model';
@@ -116,6 +121,32 @@ export function isTaskNameTaken(data: AppData, name: string, exceptId?: string):
 
 export function addAvailability(data: AppData, items: Omit<Availability, 'id'>[]): AppData {
   return { ...data, availability: [...data.availability, ...items.map((a) => ({ ...a, id: newId('av') }))] };
+}
+
+/**
+ * Apply a presence report: add its new platoons and soldiers, update drivers/medics, and replace what an
+ * earlier report said about these soldiers in the report's dates. Entries added by hand stay.
+ */
+export function applyPresence(data: AppData, imp: PresenceImport): AppData {
+  const from = dateToMin(imp.from);
+  const to = dateToMin(addDays(imp.to, 1));
+  const inReport = new Set(imp.rows.map((r) => r.soldierId));
+  const kept = data.availability.flatMap((a): Availability[] => {
+    if (!a.id.startsWith(REPORT_PREFIX) || !inReport.has(a.soldierId) || a.to <= from || a.from >= to) return [a];
+    const parts: Availability[] = [];
+    if (a.from < from) parts.push({ ...a, to: from });
+    if (a.to > to) parts.push({ ...a, id: `${a.id}-after`, from: to });
+    return parts;
+  });
+  const updated = new Map(imp.updatedSoldiers.map((s) => [s.id, s]));
+  const known = new Set(data.soldiers.map((s) => s.id));
+  const knownPlatoons = new Set(data.platoons.map((p) => p.id));
+  return {
+    ...data,
+    platoons: [...data.platoons, ...imp.newPlatoons.filter((p) => !knownPlatoons.has(p.id))],
+    soldiers: [...data.soldiers.map((s) => updated.get(s.id) ?? s), ...imp.newSoldiers.filter((s) => !known.has(s.id))],
+    availability: [...kept, ...imp.availability],
+  };
 }
 
 export function removeAvailability(data: AppData, id: string): AppData {
@@ -240,6 +271,34 @@ export function publish(data: AppData, key: string): AppData {
   const rec = data.schedules[key];
   if (!rec) return data;
   return { ...data, schedules: { ...data.schedules, [key]: { ...rec, status: 'published', version: rec.version + 1, publishedAt: Date.now(), updatedAt: Date.now() } } };
+}
+
+/** How many assignments the schedule already has on this day (to warn before replacing them). */
+export function assignmentsOnDay(data: AppData, day: string): number {
+  const rec = data.schedules[periodKey(publicationPeriod(day, data.settings))];
+  if (!rec) return 0;
+  const ids = new Set(rec.shifts.filter((s) => s.day === day).map((s) => s.id));
+  return rec.assignments.filter((a) => ids.has(a.shiftId)).length;
+}
+
+/**
+ * Save a past day read from a file: its shifts and locked assignments replace that day in the schedule
+ * (the other day of a Friday+Saturday schedule stays), and the schedule is marked published, so the
+ * solver counts it as history.
+ */
+export function applyHistoryDay(data: AppData, day: HistoryDay): AppData {
+  const rec = getOrCreateSchedule(data, publicationPeriod(day.date, data.settings));
+  const shifts = rec.shifts.filter((s) => s.day !== day.date);
+  const kept = new Set(shifts.map((s) => s.id));
+  return putSchedule(data, {
+    ...rec,
+    shifts: [...shifts, ...day.shifts],
+    assignments: [...rec.assignments.filter((a) => kept.has(a.shiftId)), ...day.assignments],
+    status: "published",
+    version: rec.version + 1,
+    publishedAt: Date.now(),
+    unfilled: [],
+  });
 }
 
 // ---------- constraints ----------

@@ -4,7 +4,14 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FunctionsHttpError, type RealtimeChannel } from '@supabase/supabase-js';
-import { AssistantUnavailableError, type AssistantBackend, type AssistantReply, type AssistantRequest } from '@shavzak/scheduler';
+import {
+  AssistantUnavailableError,
+  SCHEDULE_READER_TOOL_NAME,
+  type AssistantBackend,
+  type AssistantReply,
+  type AssistantRequest,
+  type ScheduleReadContext,
+} from '@shavzak/scheduler';
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -58,7 +65,7 @@ export const useAccount = create<AccountState>()(
 /** Hebrew message for anything that went wrong talking to the server. */
 export function errorText(e: unknown, during: 'sync' | 'action' = 'action'): string {
   const msg = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e);
-  if (/network|fetch|Failed to fetch|timeout/i.test(msg)) {
+  if (/network|fetch|timeout|Failed to send a request/i.test(msg)) {
     return during === 'sync' ? 'אין חיבור לשרת. השינויים נשמרים במכשיר ויישלחו כשיחזור החיבור.' : 'אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.';
   }
   if (/token has expired|invalid.*otp|otp.*(invalid|expired)/i.test(msg)) return 'הקוד שגוי או שפג תוקפו. אפשר לבקש קוד חדש.';
@@ -288,3 +295,29 @@ export const cloudAssistant: AssistantBackend = {
     return { text: reply.text, toolCalls: Array.isArray(reply.toolCalls) ? reply.toolCalls : [] };
   },
 };
+
+/**
+ * Send a past schedule (PDF or picture) to the server, where Claude reads it. Returns the raw tool input;
+ * resolveHistory() checks it. Only the file and names go out (approved by the security officer).
+ */
+export async function readScheduleWithAI(
+  file: { mediaType: string; data: string },
+  context: ScheduleReadContext,
+): Promise<unknown> {
+  const unit = useAccount.getState().unit;
+  const client = supabase();
+  if (!client || !unit) throw new Error('כדי לקרוא שבצ״ק מקובץ צריך להתחבר לשרת (גלגל השיניים למעלה).');
+  const { data, error } = await client.functions.invoke('ai-assistant', {
+    body: { unitId: unit.unitId, kind: 'read_schedule', file, context },
+  });
+  if (error) {
+    if (error instanceof FunctionsHttpError) {
+      const body = await (error.context as Response).json().catch(() => null);
+      throw new Error(body?.error ?? 'הקריאה נכשלה. נסו שוב.');
+    }
+    throw new Error(errorText(error));
+  }
+  const call = (data as Partial<AssistantReply> | null)?.toolCalls?.find((c) => c.name === SCHEDULE_READER_TOOL_NAME);
+  if (!call) throw new Error('העוזר לא הצליח לקרוא את הטבלה בקובץ.');
+  return call.input;
+}

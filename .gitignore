@@ -16,3 +16,6 @@ docs/reference/*
 
 # Native (C++) build output on Windows, see apps/mobile/plugins/withShortNativePaths.js
 .cxx/
+
+# Transcriptions of real schedules (soldiers' names): local only, like docs/reference
+packages/scheduler/test/fixtures/real/

@@ -193,3 +193,79 @@ export const ASSISTANT_TOOLS = [
     },
   },
 ] as const;
+
+// ---------- reading a past schedule (PDF or image) ----------
+
+/** Names only, so the model can spell them the way the app has them. */
+export interface ScheduleReadContext {
+  tasks: string[];
+  soldiers: Array<{ name: string; platoon: string }>;
+}
+
+export const SCHEDULE_READER_TOOL_NAME = 'record_schedule';
+
+export function scheduleReaderPrompt(ctx: ScheduleReadContext): string {
+  return `אתה קורא שבצ״ק (טבלת שיבוץ יומית של פלוגה) מתוך PDF או תמונה, ומחזיר אותו בדיוק כפי שהוא כתוב, דרך הכלי ${SCHEDULE_READER_TOOL_NAME}.
+
+מבנה הטבלה: כותרת עם יום ותאריך (למשל ״חמישי 03/12/2026״). כל משימה היא שורה; מעליה שורת שעות (למשל 06:00-14:00 או 22:00-02:00), ומתחת לכל שעה התא עם השמות של מי ששובץ.
+
+כללים:
+- תאריך: מהכותרת, בפורמט YYYY-MM-DD. אם אין כותרת עם תאריך, null.
+- כל תא שעות הוא משמרת נפרדת עם from ו-to כפי שכתובים. תא של יממה (06:00-06:00) הוא משמרת אחת. אם כתוב בתא ״מ 10:00״ או ״עד 18:00״, השתמש בשעה הזו.
+- כל שם בתא הוא חייל. סיומת המחלקה (״מ-9״, ״מ9-״, ״מ-1״) לא חלק מהשם: שים אותה ב-platoon בצורה ״מ-9״.
+- הערה בסוגריים ליד שם (למשל ״(נהג)״) נכנסת ל-note.
+- תא ריק, ״--״ או ״חסר באישור״ הם לא חיילים: אל תכניס אותם ל-people. ספור ״חסר באישור״ ב-missing.
+- שם שנחתך בין שורות בתא (למשל ״אוריאל״ ובשורה הבאה ״שורקי מ9-״) הוא שם אחד.
+- כתוב שמות של משימות וחיילים כמו ברשימות למטה כשזה ברור שזה אותו אחד. אל תמציא שמות ואל תשלים משמרות שלא מופיעות.
+
+משימות ביחידה: ${ctx.tasks.join(', ')}
+
+חיילים ביחידה (שם, מחלקה):
+${ctx.soldiers.map((s) => `${s.name} (${s.platoon})`).join('\n')}`;
+}
+
+export const SCHEDULE_READER_TOOL = {
+  name: SCHEDULE_READER_TOOL_NAME,
+  description: 'השבצ״ק שנקרא מהקובץ: תאריך, ולכל משימה המשמרות ומי שובץ בהן.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      date: { type: ['string', 'null'], pattern: '^\d{4}-\d{2}-\d{2}$', description: 'התאריך מהכותרת, או null' },
+      tasks: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            task: S.str('שם המשימה כפי שכתוב בשורה'),
+            shifts: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  from: S.clock('שעת התחלה'),
+                  to: S.clock('שעת סיום'),
+                  people: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: { name: S.str('שם החייל בלי המחלקה'), platoon: S.str('המחלקה, למשל מ-9'), note: S.str('הערה, למשל נהג') },
+                      required: ['name'],
+                      additionalProperties: false,
+                    },
+                  },
+                  missing: S.int('כמה ״חסר באישור״ יש בתא'),
+                },
+                required: ['from', 'to', 'people'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['task', 'shifts'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['date', 'tasks'],
+    additionalProperties: false,
+  },
+} as const;

@@ -39,7 +39,7 @@ export default function RootLayout() {
             <Stack.Screen name="soldier/[id]" options={{ presentation: 'modal', title: 'חייל' }} />
             <Stack.Screen name="task/[id]" options={{ presentation: 'modal', title: 'משימה' }} />
             <Stack.Screen name="leave" options={{ presentation: 'modal', title: 'יציאה הביתה' }} />
-            <Stack.Screen name="import" options={{ presentation: 'modal', title: 'ייבוא מהאקסל' }} />
+            <Stack.Screen name="import" options={{ presentation: 'modal', title: 'ייבוא' }} />
             <Stack.Screen name="export" options={{ presentation: 'modal', title: 'ייצוא PDF' }} />
             <Stack.Screen name="constraint/[id]" options={{ presentation: 'modal', title: 'אילוץ' }} />
             <Stack.Screen name="account" options={{ presentation: 'modal', title: 'חשבון וסנכרון' }} />

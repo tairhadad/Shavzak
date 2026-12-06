@@ -1,6 +1,7 @@
 /**
- * ai-assistant: turns a Hebrew request into tool calls. The app validates and resolves them and the
- * user confirms before anything changes. This function only translates; it never touches the docs.
+ * ai-assistant: turns a Hebrew request into tool calls, or reads a past schedule from a PDF/picture
+ * (kind: "read_schedule"). The app validates and resolves what comes back and the user confirms before
+ * anything changes. This function only translates; it never touches the docs.
  *
  * Secrets (set with `supabase secrets set`, never in the app or git):
  *   ANTHROPIC_API_KEY
@@ -8,8 +9,8 @@
  */
 import Anthropic from 'npm:@anthropic-ai/sdk@1.16.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
-import { ASSISTANT_TOOLS, systemPrompt, type AssistantContext } from '../_shared/prompt.ts';
-import { checkRequest, type AssistantCallBody } from '../_shared/request.ts';
+import { ASSISTANT_TOOLS, SCHEDULE_READER_TOOL, SCHEDULE_READER_TOOL_NAME, scheduleReaderPrompt, systemPrompt, type AssistantContext } from '../_shared/prompt.ts';
+import { checkReadSchedule, checkRequest, type AssistantCallBody, type ReadScheduleBody } from '../_shared/request.ts';
 
 // Sonnet 5.5: strong enough to turn a Hebrew request into a tool call, at about half the cost of Opus.
 const MODEL = 'claude-sonnet-5-5';
@@ -28,6 +29,12 @@ function json(status: number, body: unknown): Response {
 }
 const fail = (status: number, message: string) => json(status, { error: message });
 
+/** The picked file as a content block: PDFs as documents, pictures as images. */
+function fileBlock(file: ReadScheduleBody['file']): Anthropic.Beta.BetaContentBlockParam {
+  if (file.mediaType === 'application/pdf') return { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: file.data } };
+  return { type: 'image', source: { type: 'base64', media_type: file.mediaType, data: file.data } };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return fail(405, 'POST only');
@@ -35,9 +42,10 @@ Deno.serve(async (req) => {
   const auth = req.headers.get('Authorization');
   if (!auth?.startsWith('Bearer ')) return fail(401, 'נדרשת התחברות.');
 
-  let body: AssistantCallBody;
+  let body: AssistantCallBody | ReadScheduleBody;
   try {
-    const checked = checkRequest(await req.json());
+    const raw = await req.json();
+    const checked = raw?.kind === 'read_schedule' ? checkReadSchedule(raw) : checkRequest(raw);
     if (!checked.ok) return fail(400, checked.error);
     body = checked.body;
   } catch {
@@ -69,19 +77,33 @@ Deno.serve(async (req) => {
   const anthropic = new Anthropic({ apiKey });
 
   try {
-    const response = await anthropic.beta.messages.create({
+    const common: Pick<Anthropic.Beta.MessageCreateParamsNonStreaming, 'model' | 'max_tokens' | 'betas' | 'fallbacks'> = {
       model: MODEL,
       max_tokens: 16000,
-      // Translating one request into a tool call is light work; low effort keeps replies fast.
-      output_config: { effort: 'low' },
       // If a safety classifier declines, the API retries on a fallback model inside the same call.
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      system: systemPrompt(body.context as AssistantContext),
-      tools: ASSISTANT_TOOLS as unknown as Anthropic.Beta.BetaTool[],
-      tool_choice: { type: 'auto' },
-      messages: body.messages.map((m) => ({ role: m.role, content: m.text })),
-    });
+    };
+    const response =
+      'kind' in body
+        ? await anthropic.beta.messages.create({
+            ...common,
+            // Reading a dense table of names needs more care than translating one request.
+            output_config: { effort: 'medium' },
+            system: scheduleReaderPrompt(body.context),
+            tools: [SCHEDULE_READER_TOOL as unknown as Anthropic.Beta.BetaTool],
+            tool_choice: { type: 'tool', name: SCHEDULE_READER_TOOL_NAME },
+            messages: [{ role: 'user', content: [fileBlock(body.file), { type: 'text', text: 'קרא את השבצ״ק שבקובץ.' }] }],
+          })
+        : await anthropic.beta.messages.create({
+            ...common,
+            // Translating one request into a tool call is light work; low effort keeps replies fast.
+            output_config: { effort: 'low' },
+            system: systemPrompt(body.context as AssistantContext),
+            tools: ASSISTANT_TOOLS as unknown as Anthropic.Beta.BetaTool[],
+            tool_choice: { type: 'auto' },
+            messages: body.messages.map((m) => ({ role: m.role, content: m.text })),
+          });
 
     if (response.stop_reason === 'refusal') {
       return json(200, { text: 'לא ניתן לעבד את הבקשה הזו. נסו לנסח אותה אחרת.', toolCalls: [] });

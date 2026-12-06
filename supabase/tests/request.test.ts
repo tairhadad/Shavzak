@@ -1,6 +1,6 @@
 import { buildAssistantContext } from '@shavzak/scheduler';
 import { describe, expect, it } from 'vitest';
-import { checkRequest } from '../functions/_shared/request';
+import { MAX_FILE_BASE64, checkReadSchedule, checkRequest } from '../functions/_shared/request';
 
 const context = buildAssistantContext(
   {
@@ -35,5 +35,25 @@ describe('ai-assistant request check', () => {
     expect(checkRequest({ ...ok, context: { ...context, soldiers: [{ id: 1 }] } }).ok).toBe(false);
     expect(checkRequest({ ...ok, context: { ...context, extra: 'x'.repeat(100_001) } }).ok).toBe(false);
     expect(checkRequest(null).ok).toBe(false);
+  });
+});
+
+describe('read_schedule body', () => {
+  const ok = {
+    unitId: UNIT,
+    kind: 'read_schedule',
+    file: { mediaType: 'image/jpeg', data: 'AAAA' },
+    context: { tasks: ['ש.ג.'], soldiers: [{ name: 'דניאל כץ', platoon: 'מ-5' }] },
+  };
+  it('accepts a PDF or picture with names-only context', () => {
+    expect(checkReadSchedule(ok).ok).toBe(true);
+    expect(checkReadSchedule({ ...ok, file: { mediaType: 'application/pdf', data: 'JVBERi0=' } }).ok).toBe(true);
+  });
+  it('refuses other file types, non-base64 data, huge files and extra context', () => {
+    expect(checkReadSchedule({ ...ok, file: { mediaType: 'text/html', data: 'AAAA' } }).ok).toBe(false);
+    expect(checkReadSchedule({ ...ok, file: { mediaType: 'image/jpeg', data: '<script>' } }).ok).toBe(false);
+    expect(checkReadSchedule({ ...ok, file: { mediaType: 'image/jpeg', data: 'A'.repeat(MAX_FILE_BASE64 + 4) } }).ok).toBe(false);
+    expect(checkReadSchedule({ ...ok, context: { tasks: ['x'], soldiers: [{ name: 'a', platoon: 'b', phone: 1 }].map(({ name }) => ({ name })) } }).ok).toBe(false);
+    expect(checkReadSchedule({ ...ok, unitId: 'x' }).ok).toBe(false);
   });
 });

@@ -8,6 +8,7 @@ import type { Platoon, SchedulingData, Soldier, Task } from '../src/types';
 export const XLSX_PATH = fileURLToPath(new URL('../../../docs/reference/שבצ״ק פלוגה ד׳ סוסיא.xlsx', import.meta.url));
 /** The workbook is not in git (soldiers' names); tests that need it are skipped without it. */
 export const HAS_REAL_DATA = existsSync(XLSX_PATH);
+export const PRESENCE_PATH = fileURLToPath(new URL('../../../docs/reference/דוח 1 לתאיר.xlsx', import.meta.url));
 
 export function readWorkbookRows(path = XLSX_PATH): Record<string, SheetRows> {
   const wb = XLSX.read(readFileSync(path), { type: 'buffer' });

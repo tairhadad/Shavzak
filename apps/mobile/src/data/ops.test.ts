@@ -1,8 +1,11 @@
-import { publicationPeriod, withDefaults, type Soldier, type Task } from '@shavzak/scheduler';
+import { at, importPresence, publicationPeriod, withDefaults, type Soldier, type Task } from '@shavzak/scheduler';
 import { describe, expect, it } from 'vitest';
 import type { AppData } from './model';
 import {
   addAvailability,
+  applyHistoryDay,
+  applyPresence,
+  assignmentsOnDay,
   applyResolvedAction,
   diffAssignments,
   removeConstraint,
@@ -217,5 +220,54 @@ describe('constraints and AI actions', () => {
       { soldierId: 'zz', removed: [], added: [expect.objectContaining({ id: x.shiftId })] },
     ]);
     expect(diffAssignments(before, before)).toEqual([]);
+  });
+});
+
+describe("presence report", () => {
+  const report = (codes: string[]) => [
+    ["מחלקה", "שם פרטי", "שם משפחה", "דמ\"ח", "12/1/26", "12/2/26", "12/3/26"],
+    ["מחלקה 1", "a", "בדיקה", "חובש", ...codes],
+    ["מחלקה 1", "חדש", "חדשי", "לוחם", "1", "1", "1"],
+  ];
+  const read = (d: AppData, codes: string[]) => importPresence(report(codes), d);
+
+  it("adds new soldiers, marks medics and adds the not-on-base intervals", () => {
+    const d0 = base();
+    const d = applyPresence(d0, read(d0, ["1", "יוצא", "א"]));
+    expect(d.soldiers).toHaveLength(9);
+    expect(d.soldiers.find((s) => s.id === "a")!.qualifications).toEqual(["חובש"]);
+    expect(d.availability.map((a) => [a.soldierId, a.from, a.to])).toEqual([["a", at("2026-12-02", "11:00"), at("2026-12-04", "00:00")]]);
+  });
+
+  it("importing again replaces the earlier report in its dates but keeps entries added by hand", () => {
+    const d0 = addAvailability(base(), [{ soldierId: "a", from: at("2026-12-01", "08:00"), to: at("2026-12-01", "10:00"), kind: "other" }]);
+    const d1 = applyPresence(d0, read(d0, ["1", "יוצא", "א"]));
+    const d2 = applyPresence(d1, read(d1, ["1", "1", "1"]));
+    expect(d2.availability.map((a) => [a.from, a.to])).toEqual([[at("2026-12-01", "08:00"), at("2026-12-01", "10:00")]]);
+    expect(d2.soldiers).toHaveLength(9);
+  });
+});
+
+describe("past schedule from a file", () => {
+  const day = (date: string, soldierId: string) => {
+    const start = at(date, "06:00");
+    const shift = { id: "t1@" + start, taskId: "t1", start, end: start + 240, day: date };
+    return { date, shifts: [shift], assignments: [{ id: shift.id + "#" + soldierId, shiftId: shift.id, soldierId, role: "soldier" as const, locked: true }], unknownNames: [], unknownTasks: [], missing: 0, warnings: [] };
+  };
+
+  it("saves the day as a published schedule; Friday and Saturday share one", () => {
+    let d = applyHistoryDay(base(), day("2026-12-04", "a"));
+    d = applyHistoryDay(d, day("2026-12-05", "b"));
+    const recs = Object.values(d.schedules);
+    expect(recs).toHaveLength(1);
+    expect(recs[0].status).toBe("published");
+    expect(recs[0].assignments.map((a) => a.soldierId).sort()).toEqual(["a", "b"]);
+    expect(assignmentsOnDay(d, "2026-12-04")).toBe(1);
+  });
+
+  it("importing the same day again replaces it", () => {
+    let d = applyHistoryDay(base(), day("2026-12-03", "a"));
+    d = applyHistoryDay(d, day("2026-12-03", "c"));
+    expect(Object.values(d.schedules)[0].assignments.map((a) => a.soldierId)).toEqual(["c"]);
   });
 });

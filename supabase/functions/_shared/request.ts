@@ -44,3 +44,34 @@ export function checkRequest(raw: unknown): { ok: true; body: AssistantCallBody 
 
   return { ok: true, body: { unitId, messages: messages as AssistantCallBody['messages'], context } };
 }
+
+// ---------- reading a past schedule from a PDF / picture ----------
+
+export const READ_MEDIA_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] as const;
+export type ReadMediaType = (typeof READ_MEDIA_TYPES)[number];
+
+export interface ReadScheduleBody {
+  unitId: string;
+  kind: 'read_schedule';
+  file: { mediaType: ReadMediaType; data: string };
+  context: { tasks: string[]; soldiers: Array<{ name: string; platoon: string }> };
+}
+
+/** About 6 MB of file; a one-page schedule is a few hundred KB. */
+export const MAX_FILE_BASE64 = 8_000_000;
+
+export function checkReadSchedule(raw: unknown): { ok: true; body: ReadScheduleBody } | { ok: false; error: string } {
+  if (!isObj(raw)) return { ok: false, error: 'גוף הבקשה חסר.' };
+  const { unitId, file, context } = raw;
+  if (typeof unitId !== 'string' || !UUID.test(unitId)) return { ok: false, error: 'יחידה לא תקינה.' };
+  if (!isObj(file) || !READ_MEDIA_TYPES.includes(file.mediaType as ReadMediaType)) return { ok: false, error: 'אפשר לקרוא רק PDF או תמונה (JPEG, PNG, WebP).' };
+  if (typeof file.data !== 'string' || !file.data || file.data.length > MAX_FILE_BASE64 || !/^[A-Za-z0-9+/]+=*$/.test(file.data))
+    return { ok: false, error: 'הקובץ גדול מדי או לא תקין.' };
+  const ok =
+    isObj(context) &&
+    Array.isArray(context.tasks) && context.tasks.length <= 100 && context.tasks.every((t) => isStr(t, 80)) &&
+    Array.isArray(context.soldiers) && context.soldiers.length <= 1000 &&
+    context.soldiers.every((s) => isObj(s) && isStr(s.name, 120) && isStr(s.platoon, 80));
+  if (!ok) return { ok: false, error: 'נתוני ההקשר לא תקינים.' };
+  return { ok: true, body: raw as unknown as ReadScheduleBody };
+}
