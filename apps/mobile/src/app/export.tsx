@@ -49,6 +49,7 @@ export default function ExportScreen() {
       settings: data.settings,
       shifts: records.flatMap((r) => r.shifts),
       assignments: records.flatMap((r) => r.assignments),
+      notes: records.flatMap((r) => r.notes ?? []),
     };
     return renderShavzakHtml(input, { days: selected, platoonId, printedAt: markTime ? nowMinute() : undefined, fontCss });
     // eslint-disable-next-line react-hooks/exhaustive-deps

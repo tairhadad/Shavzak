@@ -166,6 +166,11 @@ export function roleDemands(task: Task, start?: Minute): RoleDemand[] {
   return out;
 }
 
+/** Must everyone in a shift of `task` (drivers aside) come from one platoon? Only matters with 2+ non-driver seats. */
+export function isOrganic(task: Task): boolean {
+  return !task.mixedPlatoons && task.requiredSoldiers - task.requiredDrivers > 1;
+}
+
 /** Can the solver auto-assign this soldier at all? */
 export function autoAssignable(s: Soldier, platoonAuto: Map<string, boolean>): boolean {
   return s.active && (platoonAuto.get(s.platoonId) ?? true);

@@ -94,9 +94,10 @@ describe('real data — with home leaves Thursday → Sunday', () => {
     }));
     const week = runWeek(leaves);
     // 06/12 (return day) is tight on commanders: whether it fills depends on who rested the night
-    // before, which the day-by-day solver cannot plan for. Allow one explained empty seat, nothing else.
+    // before, which the day-by-day solver cannot plan for. With 8 of מ-9 home, organic shifts leave
+    // a few more seats empty. Allow up to 4 explained empty seats, nothing else.
     for (const { r } of week.results) onlyUnfilledErrors(r);
-    expect(week.results.reduce((n, { r }) => n + r.unfilled.length, 0)).toBeLessThanOrEqual(1);
+    expect(week.results.reduce((n, { r }) => n + r.unfilled.length, 0)).toBeLessThanOrEqual(4);
     const ids = new Set(leavers.map((s) => s.id));
     const byId = new Map(week.historyShifts.map((s) => [s.id, s]));
     for (const a of week.history.filter((x) => ids.has(x.soldierId))) {
@@ -111,15 +112,16 @@ describe('real data — with home leaves Thursday → Sunday', () => {
 
 describe('real data — availability from the Control sheet as is', () => {
   // With this availability no full schedule exists on 03/12 and 04-05/12 (proven with an exact
-  // ILP: at least 2 and 10 seats stay empty). The solver must reach that bound, break no rule,
-  // and explain every empty seat.
+  // ILP before shifts were organic: at least 2 and 10 seats stay empty). Organic shifts (one
+  // platoon per shift) cost a few more seats on 03/12; the solver must break no rule and explain
+  // every empty seat.
   const imp = realData();
   const week = runWeek(imp.availability);
   it('feasible days are full; tight days leave only the unavoidable seats empty', () => {
     const counts = week.results.map(({ r }) => r.unfilled.length);
     expect(counts[0]).toBe(0);
     expect(counts[1]).toBe(0);
-    expect(counts[2]).toBeLessThanOrEqual(2);
+    expect(counts[2]).toBeLessThanOrEqual(4);
     expect(counts[3]).toBeLessThanOrEqual(10);
     expect(counts[5]).toBe(0);
     for (const { r } of week.results) {

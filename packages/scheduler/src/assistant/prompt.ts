@@ -64,7 +64,7 @@ const TASK_PROPS = {
   first_shift_start: S.clock('שעת תחילת המשמרת הראשונה ביום'),
   required_soldiers: S.int('מספר החיילים במשמרת, כולל מפקדים', 1),
   required_commanders: S.int('כמה מהם מפקדים'),
-  min_commander_level: S.int('רמת מפקד מינימלית: 1 מפקד, 2 קצין', 1),
+  min_commander_level: S.int('רמת מפקד מינימלית: 1 מפקד, 2 קצין או סמל', 1),
   required_drivers: S.int('מספר נהגים'),
   rest_after_hours: S.num('מנוחת חובה אחרי משמרת, בשעות'),
   active_from: S.clock('המשימה פעילה רק מהשעה'),

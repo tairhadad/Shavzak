@@ -196,7 +196,7 @@ function taskPatch(i: Partial<ToolInput<'create_task'>>): { patch: Partial<Task>
   }
   if (i.min_commander_level !== undefined) {
     patch.minCommanderLevel = i.min_commander_level as 1 | 2;
-    changes.push(i.min_commander_level === 2 ? 'מפקד ברמת קצין' : 'מפקד ברמה 1');
+    changes.push(i.min_commander_level === 2 ? 'מפקד ברמת קצין/סמל' : 'מפקד ברמה 1');
   }
   if (i.required_drivers !== undefined) {
     patch.requiredDrivers = i.required_drivers;

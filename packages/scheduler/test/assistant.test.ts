@@ -168,7 +168,8 @@ describe('spec examples', () => {
     const shiftOf = new Map(d.shifts.map((s) => [s.id, s]));
     const night = d.assignments.find((a) => shiftOf.get(a.shiftId)!.start === at('2026-12-03', '22:00'))!;
     const a = d.soldiers.find((s) => s.id === night.soldierId)!;
-    const busy = new Set(d.assignments.filter((x) => x.shiftId === night.shiftId).map((x) => x.soldierId));
+    // b: someone of a's platoon with no shift at all at 22:00, so only a's assignment matches
+    const busy = new Set(d.assignments.filter((x) => shiftOf.get(x.shiftId)!.start === at('2026-12-03', '22:00')).map((x) => x.soldierId));
     const b = d.soldiers.find((s) => s.active && !busy.has(s.id) && s.platoonId === a.platoonId)!;
     const r = run(d, 'swap_assignments', { soldier_a: `${b.firstName} ${b.lastName}`, soldier_b: `${a.firstName} ${a.lastName}`, date: '2026-12-03', time: '22:00' });
     if (r.kind !== 'action' || r.action.kind !== 'swap') throw new Error(JSON.stringify(r));

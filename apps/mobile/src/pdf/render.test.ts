@@ -71,6 +71,17 @@ describe('renderShavzakHtml', () => {
     expect(html).toMatchSnapshot();
   });
 
+  it("prints the day's notes under its tables, and only that day's", () => {
+    const notes = [
+      { day: DAY, text: 'ישראל ישראלי: 12 שעות' },
+      { day: '2026-12-03', text: 'של מחר' },
+    ];
+    const html = renderShavzakHtml({ ...fixture(), notes }, { days: [DAY] });
+    expect(html).toContain('<div class="notes"><b>הערות</b><div>ישראל ישראלי: 12 שעות</div></div>');
+    expect(html).not.toContain('של מחר');
+    expect(renderShavzakHtml(fixture(), { days: [DAY] })).not.toContain('class="notes"');
+  });
+
   it('is RTL, titled by day, and lists print tasks in order', () => {
     const html = renderShavzakHtml(fixture(), { days: [DAY] });
     expect(html).toContain('<html dir="rtl" lang="he">');

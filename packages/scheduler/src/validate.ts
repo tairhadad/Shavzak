@@ -1,6 +1,7 @@
 import { buildContext, pairPartner, soldierHardMinRest, type Context } from './context';
 import {
   inDateRange,
+  isOrganic,
   minCommanderLevel,
   requiredRestAfter,
   roleCoverage,
@@ -74,6 +75,12 @@ export function validate(data: SchedulingData, shifts: Shift[], assignments: Ass
         else if (d.kind === 'driver') out.push(v('NO_DRIVER', 'error', `${label}: אין נהג`, [shift.id], []));
         else out.push(v('NO_QUALIFICATION', 'error', `${label}: חסר ${d.tag}`, [shift.id], []));
       }
+    }
+    // organic shift: one platoon, drivers aside (a manual mix is allowed, so only a warning)
+    if (isOrganic(task)) {
+      const platoons = uniq(its.filter((it) => it.a.role !== 'driver').map((it) => ctx.soldiers.get(it.a.soldierId)?.platoonId ?? ''));
+      if (platoons.length > 1)
+        out.push(v('MIXED_PLATOONS', 'warning', `${label}: חיילים מכמה מחלקות (${platoons.map((p) => ctx.platoonNames.get(p) ?? p).join(', ')})`, [shift.id], []));
     }
     // allowed platoons
     if (task.allowedPlatoons?.length) {

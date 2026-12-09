@@ -75,6 +75,11 @@ export interface Task {
   showInPrint: boolean;
   /** empty/undefined = all platoons */
   allowedPlatoons?: string[];
+  /**
+   * By default a shift is organic: everyone in it except drivers comes from one platoon.
+   * true = soldiers of different platoons may share a shift.
+   */
+  mixedPlatoons?: boolean;
   /** same crew for every shift of the task in one schedule day; no rest between them */
   sameCrewAllDay?: boolean;
   /** 1 = normal, 1.5 = hard; used for load fairness */
@@ -161,6 +166,11 @@ export interface Settings {
   defaultMinRestMin: number;
   /** soft rest target used by the objective */
   targetRestMin: number;
+  /**
+   * Hours a soldier should work at most in one schedule day (minutes; 0 = no limit). More is allowed
+   * when there is no choice, is written in the notes, and is made up for with fewer hours the next day.
+   */
+  dailyLimitMin: number;
   /** night window for load weighting and `no_night` constraints */
   nightWindow: TimeWindow;
   /** multiplier of task difficulty for minutes inside the night window */
@@ -186,6 +196,8 @@ export interface ObjectiveWeights {
    * so soldiers rotate between posts. A task the soldier is fixed to (only_task) is exempt.
    */
   variety: number;
+  /** per hour over the daily limit (the next day's limit is lowered by yesterday's extra hours) */
+  overtime: number;
   /** per unfilled seat (keeps partial solutions as full as possible) */
   unfilled: number;
 }
@@ -210,7 +222,8 @@ export type ViolationCode =
   | 'CONSTRAINT_BROKEN'
   | 'REST_TOO_SHORT'
   | 'PRE_LEAVE_REST'
-  | 'SOFT_PREF_BROKEN';
+  | 'SOFT_PREF_BROKEN'
+  | 'MIXED_PLATOONS';
 
 export interface Violation {
   code: ViolationCode;
@@ -274,7 +287,15 @@ export interface Score {
   changes: number;
   /** weighted repeats of recent tasks (see ObjectiveWeights.variety) */
   repeats: number;
+  /** hours over the daily limit (see Settings.dailyLimitMin) */
+  overtime: number;
   unfilled: number;
+}
+
+export interface ScheduleNote {
+  /** schedule day the note belongs to */
+  day: DateStr;
+  text: string;
 }
 
 export interface SolveResult {
@@ -284,5 +305,7 @@ export interface SolveResult {
   score: Score;
   violations: Violation[];
   unfilled: UnfilledSeat[];
+  /** explanations for the printed schedule, e.g. a task held by another platoon because its usual one could not */
+  notes: ScheduleNote[];
   stats: { iterations: number; elapsedMs: number };
 }

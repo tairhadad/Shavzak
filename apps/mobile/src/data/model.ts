@@ -4,6 +4,7 @@ import type {
   Constraint,
   Period,
   Platoon,
+  ScheduleNote,
   Settings,
   Shift,
   Soldier,
@@ -25,6 +26,8 @@ export interface ScheduleRecord {
   publishedAt?: number;
   /** messages for seats the solver could not fill */
   unfilled: string[];
+  /** solver notes for the printed schedule (a platoon that could not hold a task, long days to make up for) */
+  notes?: ScheduleNote[];
 }
 
 export interface AppData {

@@ -235,6 +235,7 @@ export function runSolve(data: AppData, period: Period, seed = 1): { data: AppDa
     shifts,
     assignments: result.assignments,
     unfilled: result.unfilled.map((u) => u.message),
+    notes: result.notes,
     status: 'draft',
   };
   return { data: putSchedule(data, next), result };

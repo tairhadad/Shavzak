@@ -62,7 +62,7 @@ export function isValidClock(t: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(t.trim());
 }
 
-export const LEVEL_LABELS: Record<number, string> = { 0: 'לוחם', 1: 'מפקד', 2: 'קצין' };
+export const LEVEL_LABELS: Record<number, string> = { 0: 'לוחם', 1: 'מפקד', 2: 'קצין/סמל' };
 
 export const KIND_LABELS: Record<string, string> = { home: 'בבית', leave: 'חופשה', sick: 'גימלים', course: 'קורס', other: 'לא זמין' };
 

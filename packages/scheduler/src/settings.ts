@@ -8,6 +8,7 @@ export const DEFAULT_WEIGHTS: ObjectiveWeights = {
   preLeaveRest: 20_000,
   continuity: 50,
   variety: 40,
+  overtime: 100,
   unfilled: 10_000_000,
 };
 
@@ -21,6 +22,7 @@ export const DEFAULT_SETTINGS: Settings = {
   weekendCombinedDays: [5, 6],
   defaultMinRestMin: 240,
   targetRestMin: 480,
+  dailyLimitMin: 480,
   nightWindow: { from: '22:00', to: '06:00' },
   nightWeight: 1.5,
   weights: DEFAULT_WEIGHTS,

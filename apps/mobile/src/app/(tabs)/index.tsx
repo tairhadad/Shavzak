@@ -5,6 +5,7 @@ import {
   periodsBetween,
   validate,
   type Period,
+  type ScheduleNote,
   type Shift,
   type Violation,
 } from '@shavzak/scheduler';
@@ -109,6 +110,7 @@ export default function BoardScreen() {
               <Row gap={6}>
                 <Badge label={`${errors.length} שגיאות`} tone={errors.length ? 'danger' : 'muted'} />
                 <Badge label={`${warnings.length} אזהרות`} tone={warnings.length ? 'warn' : 'muted'} />
+                {rec.notes?.length ? <Badge label={`${rec.notes.length} הערות`} /> : null}
               </Row>
             </Pressable>
           </Row>
@@ -124,7 +126,7 @@ export default function BoardScreen() {
             style={{ flex: 1 }}
           />
         </Row>
-        {showIssues ? <Issues violations={violations} unfilled={rec.unfilled} /> : null}
+        {showIssues ? <Issues violations={violations} unfilled={rec.unfilled} notes={rec.notes ?? []} /> : null}
         {period.days.length > 1 ? (
           <Row gap={6}>
             {period.days.map((d) => (
@@ -201,10 +203,10 @@ export default function BoardScreen() {
   }
 }
 
-function Issues({ violations, unfilled }: { violations: Violation[]; unfilled: string[] }) {
+function Issues({ violations, unfilled, notes }: { violations: Violation[]; unfilled: string[]; notes: ScheduleNote[] }) {
   const order = { error: 0, warning: 1, info: 2 } as const;
   const sorted = [...violations].sort((a, b) => order[a.severity] - order[b.severity]);
-  if (!sorted.length && !unfilled.length) return <Muted>אין בעיות 👍</Muted>;
+  if (!sorted.length && !unfilled.length && !notes.length) return <Muted>אין בעיות 👍</Muted>;
   return (
     <View style={{ gap: 4 }}>
       {unfilled.map((u) => (
@@ -218,6 +220,12 @@ function Issues({ violations, unfilled }: { violations: Violation[]; unfilled: s
         </Text>
       ))}
       {sorted.length > 60 ? <Muted>ועוד {sorted.length - 60}…</Muted> : null}
+      {notes.length ? <Text style={{ fontSize: 13, fontWeight: '600', marginTop: 4 }}>הערות (יודפסו בשבצ״ק)</Text> : null}
+      {notes.map((n, i) => (
+        <Text key={`n-${i}`} style={{ fontSize: 13 }}>
+          • {n.text}
+        </Text>
+      ))}
     </View>
   );
 }

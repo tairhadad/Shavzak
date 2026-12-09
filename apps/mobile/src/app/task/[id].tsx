@@ -37,6 +37,7 @@ export default function TaskForm() {
   const [showInPrint, setShow] = useState(t?.showInPrint ?? true);
   const [allowed, setAllowed] = useState<string[]>(t?.allowedPlatoons ?? []);
   const [sameCrew, setSameCrew] = useState(t?.sameCrewAllDay ?? false);
+  const [organic, setOrganic] = useState(!t?.mixedPlatoons);
   const [weight, setWeight] = useState(str(t?.difficultyWeight ?? 1));
   const [disabled, setDisabled] = useState(t?.disabled ?? false);
   const [tried, setTried] = useState(false);
@@ -82,6 +83,7 @@ export default function TaskForm() {
       showInPrint,
       allowedPlatoons: allowed.length ? allowed : undefined,
       sameCrewAllDay: sameCrew || undefined,
+      mixedPlatoons: organic ? undefined : true,
       difficultyWeight: num(weight),
       order: t?.order ?? 0,
       disabled: disabled || undefined,
@@ -128,6 +130,7 @@ export default function TaskForm() {
           <Chip key={d} label={d} selected={days.includes(i)} onPress={() => setDays((x) => toggle(x, i))} />
         ))}
       </Row>
+      <SwitchRow label="שיבוץ אורגני" value={organic} onChange={setOrganic} hint="כל המשמרת מאותה מחלקה (נהגים לא נספרים). אם אין מספיק חיילים פנויים במחלקה אחת, המקום נשאר ריק עם הסבר" />
       <SwitchRow label="אותו צוות לכל היום" value={sameCrew} onChange={setSameCrew} hint="כמו כרמל רכוב: בלי מנוחה בין המשמרות של אותו יום" />
 
       <Title>כוח אדם</Title>
@@ -140,7 +143,7 @@ export default function TaskForm() {
         </View>
       </Row>
       {nCmd > 0 ? (
-        <Choice<1 | 2> label="טיב מפקד" options={[{ value: 1, label: 'מפקד ומעלה' }, { value: 2, label: 'קצין' }]} value={minLevel} onChange={setMinLevel} />
+        <Choice<1 | 2> label="טיב מפקד" options={[{ value: 1, label: 'מפקד ומעלה' }, { value: 2, label: 'קצין/סמל' }]} value={minLevel} onChange={setMinLevel} />
       ) : null}
       <Field label="נהגים" value={drivers} onChangeText={setDrivers} keyboardType="numeric" error={e('drivers')} />
       <Field label="הכשרות נדרשות" value={quals} onChangeText={setQuals} placeholder="חובש:1, קשר:1 22:00-06:00" error={e('quals') ?? e('sum')} />

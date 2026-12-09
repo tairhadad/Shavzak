@@ -2,7 +2,7 @@
  * AppData <-> server documents. Every record (soldier, task, schedule, ...) is one document keyed by
  * kind+id, so two editors changing different records never collide. Pure: no network, no storage.
  */
-import { DEFAULT_SETTINGS } from '@shavzak/scheduler';
+import { DEFAULT_SETTINGS, withDefaults } from '@shavzak/scheduler';
 import type { AppData } from '@/data/model';
 
 export const DOC_KINDS = ['platoon', 'soldier', 'task', 'availability', 'constraint', 'schedule', 'settings'] as const;
@@ -59,7 +59,7 @@ export function applyDocs(data: AppData, docs: Doc[]): AppData {
   const next: AppData = { ...data };
   for (const doc of docs) {
     if (doc.kind === 'settings') {
-      if (!doc.deleted && doc.data) next.settings = { ...DEFAULT_SETTINGS, ...(doc.data as AppData['settings']) };
+      if (!doc.deleted && doc.data) next.settings = withDefaults(doc.data as AppData['settings']);
     } else if (doc.kind === 'schedule') {
       const schedules = { ...next.schedules };
       if (doc.deleted) delete schedules[doc.id];

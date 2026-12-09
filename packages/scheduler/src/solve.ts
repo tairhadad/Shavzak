@@ -11,18 +11,21 @@ import {
   autoAssignable,
   daysOnBase,
   inDateRange,
+  isOrganic,
   minCommanderLevel,
   requiredRestAfter,
   shiftBreaksConstraint,
   startsInWindow,
   weightedHours,
 } from './rules';
+import { withDefaults } from './settings';
 import { generateShifts } from './shifts';
-import { dateOf, formatRange, overlaps } from './time';
+import { addDays, dateOf, formatRange, overlaps } from './time';
 import type {
   Assignment,
   Constraint,
   Role,
+  ScheduleNote,
   Score,
   SeatKind,
   Shift,
@@ -78,6 +81,8 @@ interface Stats {
   soft: number;
   pre: number;
   changes: number;
+  /** hours over the daily limit, the next day's limit lowered by the day before's extra hours */
+  over: number;
 }
 
 /** How many past days count for task variety. */
@@ -91,7 +96,9 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   const timeLimit = options.timeLimitMs ?? 5000;
   const maxIter = options.maxIterations ?? 400_000;
   const rng = new Rng(seed);
-  const { settings, period } = input;
+  const { period } = input;
+  // settings saved before a field existed get its default
+  const settings = withDefaults(input.settings);
   const W = settings.weights;
 
   // ---------- shifts ----------
@@ -240,6 +247,37 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   }
 
   const U = units.length;
+  const organic = units.map((u) => isOrganic(u.task));
+  const platoonOf = soldiers.map((s) => s.platoonId);
+  /** Platoons of the people in u (drivers aside), leaving out `except`. */
+  function crewPlatoons(u: Unit, except = -1): Set<string> {
+    const out = new Set<string>();
+    u.seats.forEach((seat, k) => {
+      const x = u.occ[k];
+      if (x >= 0 && x !== except && seat.kind !== 'driver') out.add(platoonOf[x]);
+    });
+    for (const x of u.locked) if (x !== except && !u.occ.includes(x) && !soldiers[x].isDriver) out.add(platoonOf[x]);
+    return out;
+  }
+  /** Organic shifts: everyone but the drivers comes from one platoon. */
+  function platoonOk(si: number, u: Unit, k: number): boolean {
+    if (!organic[u.idx] || u.seats[k].kind === 'driver') return true;
+    // hot path: no Set, stop at the first crew member of the same platoon
+    const p = platoonOf[si];
+    let anyone = false;
+    for (let j = 0; j < u.seats.length; j++) {
+      const x = u.occ[j];
+      if (x < 0 || x === si || u.seats[j].kind === 'driver') continue;
+      if (platoonOf[x] === p) return true;
+      anyone = true;
+    }
+    for (const x of u.locked) {
+      if (x === si || soldiers[x].isDriver || u.occ.includes(x)) continue;
+      if (platoonOf[x] === p) return true;
+      anyone = true;
+    }
+    return !anyone;
+  }
   const unitsOfShift = new Map<string, number>();
   for (const u of units) for (const s of u.shifts) unitsOfShift.set(s.id, u.idx);
 
@@ -349,9 +387,13 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     };
   }
 
-  /** Can soldier `si` legally join unit `u` given the current state (it is not in `u`)? */
-  function fits(si: number, u: Unit): boolean {
+  /**
+   * Can soldier `si` legally join unit `u` in seat `k` given the current state (it is not in `u`)?
+   * k = -1 checks everything but the organic rule.
+   */
+  function fits(si: number, u: Unit, k: number): boolean {
     if (!elig[u.idx][si]) return false;
+    if (k >= 0 && !platoonOk(si, u, k)) return false;
     const restU = unitRest(u, si);
     const check = (x: { from: number; to: number; restAfter: number; crewKey: string | null }) => {
       if (x.crewKey && x.crewKey === u.crewKey) return !overlaps(x.from, x.to, u.start, u.end);
@@ -398,6 +440,35 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   const onBase = soldiers.map((s) => daysOnBase(ctx.blocked.get(s.id), histStart, period.to));
   const inPool = soldiers.map((_, i) => canAuto[i] && onBase[i] >= 0.5);
   const target = settings.targetRestMin;
+  const dailyLimit = settings.dailyLimitMin / 60;
+  const dayBefore = period.days.length ? addDays(period.days[0], -1) : '';
+
+  /** Hours per schedule day of the soldier's items. */
+  function hoursPerDay(items: Item[]): Map<string, number> {
+    const m = new Map<string, number>();
+    for (const x of items) m.set(x.day, (m.get(x.day) ?? 0) + (x.to - x.from) / 60);
+    return m;
+  }
+  // slot 0 = the day before the period, then the period's days (a reused buffer: this runs on every move)
+  const daySlot = new Map<string, number>([[dayBefore, 0], ...period.days.map((d, i) => [d, i + 1] as [string, number])]);
+  const dayHours = new Float64Array(period.days.length + 1);
+  /** Hours over the limit in the period; a long day lowers the next day's limit by its extra hours. */
+  function overtimeOf(items: Item[]): number {
+    if (dailyLimit <= 0) return 0;
+    dayHours.fill(0);
+    for (const x of items) {
+      const i = daySlot.get(x.day);
+      if (i !== undefined) dayHours[i] += (x.to - x.from) / 60;
+    }
+    let carry = Math.max(0, dayHours[0] - dailyLimit);
+    let over = 0;
+    for (let i = 1; i < dayHours.length; i++) {
+      const h = dayHours[i];
+      over += Math.max(0, h - Math.max(0, dailyLimit - carry));
+      carry = Math.max(0, h - dailyLimit);
+    }
+    return over;
+  }
 
   function computeStats(si: number): Stats {
     const items = itemsOf(si);
@@ -457,15 +528,16 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
         for (const ui of memberUnits[pi]) if (!inUnit(si, units[ui])) soft++;
       }
     }
-    return { minGap, shortfall, load, soft, pre, changes, variety };
+    return { minGap, shortfall, load, soft, pre, changes, variety, over: overtimeOf(items) };
   }
 
-  const stats: Stats[] = soldiers.map(() => ({ minGap: Infinity, shortfall: 0, load: 0, soft: 0, pre: 0, changes: 0, variety: 0 }));
+  const stats: Stats[] = soldiers.map(() => ({ minGap: Infinity, shortfall: 0, load: 0, soft: 0, pre: 0, changes: 0, variety: 0, over: 0 }));
   let sumShort = 0;
   let sumSoft = 0;
   let sumPre = 0;
   let sumChanges = 0;
   let sumVariety = 0;
+  let sumOver = 0;
   let sumRate = 0;
   let sumRate2 = 0;
   let poolN = 0;
@@ -481,6 +553,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     sumPre += sign * st.pre;
     sumChanges += sign * st.changes;
     sumVariety += sign * st.variety;
+    sumOver += sign * st.over;
     if (inPool[si]) {
       const r = rate(si, st);
       sumRate += sign * r;
@@ -513,7 +586,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       W.softConstraint * sumSoft +
       W.preLeaveRest * sumPre +
       W.continuity * sumChanges +
-      W.variety * sumVariety
+      W.variety * sumVariety +
+      W.overtime * sumOver
     );
   }
 
@@ -562,12 +636,23 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
 
   for (const u of order) {
     const seatOrder = u.seats.map((_, k) => k).sort((a, b) => kindRank(u.seats[a].kind) - kindRank(u.seats[b].kind));
+    // an organic shift goes to the platoon that can fill most of it
+    const only = organic[u.idx] && crewPlatoons(u).size === 0 ? pickPlatoon(u, seatOrder) : null;
+    fillGreedy(u, seatOrder, only, true);
+  }
+  journal = [];
+
+  function fillGreedy(u: Unit, seatOrder: number[], only: string | null, real: boolean): { filled: number; key: number } {
+    let filled = 0;
+    let keySum = 0;
     for (const k of seatOrder) {
       if (u.occ[k] >= 0) continue;
+      const restrict = only !== null && u.seats[k].kind !== 'driver';
       let best = -1;
       let bestKey = -Infinity;
       for (const si of seatCands[u.idx][k]) {
-        if (inUnit(si, u) || !fits(si, u)) continue;
+        if (restrict && platoonOf[si] !== only) continue;
+        if (inUnit(si, u) || !fits(si, u, k)) continue;
         const key = greedyKey(si, u, k) + rng.next() * 1e-3;
         if (key > bestKey) {
           bestKey = key;
@@ -576,12 +661,36 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       }
       if (best >= 0) {
         setSeat(u.idx, k, best);
-        refresh(best);
-        for (const d of dependents[best]) refresh(d);
+        filled++;
+        keySum += bestKey;
+        if (real) {
+          refresh(best);
+          for (const d of dependents[best]) refresh(d);
+        }
       }
     }
+    return { filled, key: keySum };
   }
-  journal = [];
+
+  function pickPlatoon(u: Unit, seatOrder: number[]): string | null {
+    const ps = new Set<string>();
+    u.seats.forEach((seat, k) => {
+      if (seat.kind !== 'driver' && u.occ[k] < 0) for (const si of seatCands[u.idx][k]) ps.add(platoonOf[si]);
+    });
+    let best: string | null = null;
+    let bestScore = -Infinity;
+    for (const p of [...ps].sort()) {
+      const mark = journal.length;
+      const r = fillGreedy(u, seatOrder, p, false);
+      rollback(mark);
+      const score = r.filled * 1000 + r.key;
+      if (score > bestScore) {
+        bestScore = score;
+        best = p;
+      }
+    }
+    return best;
+  }
 
   /** Higher is better: rest around the unit, then low load, then not wasting a scarce soldier on a general seat. */
   function greedyKey(si: number, u: Unit, k: number): number {
@@ -595,11 +704,14 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     const loadRate = stats[si].load / Math.max(onBase[si], 0.5);
     const scarce = u.seats[k].kind === 'general' ? specialCount(si, u) + (soldiers[si].commanderLevel > 0 ? 1 : 0) + (soldiers[si].isDriver ? 1 : 0) : 0;
     const prevBonus = prevUnits[si].has(u.idx) ? 2 : 0;
-    return restH * 10 - loadRate * 3 - scarce * 4 + prevBonus - preStatic[u.idx][si] * 50 - softStatic[u.idx][si] * 20;
+    const dayHours = hoursPerDay(itemsOf(si)).get(u.shifts[0].day) ?? 0;
+    const overNow = dailyLimit > 0 ? Math.max(0, dayHours + (u.end - u.start) / 60 - dailyLimit) : 0;
+    return restH * 10 - loadRate * 3 - overNow * 20 - scarce * 4 + prevBonus - preStatic[u.idx][si] * 50 - softStatic[u.idx][si] * 20;
   }
 
   // ---------- local search ----------
   const movable = units.filter((u) => u.fixedSeat.some((f) => !f));
+  const organicMovable = movable.filter((u) => organic[u.idx]);
   let current = cost();
   let best = current;
   let bestOcc = units.map((u) => u.occ.slice());
@@ -609,7 +721,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   const UNFILLED_START = 3000;
   const touched = new Set<number>();
   const saved = new Map<number, Stats>();
-  const savedAgg = () => ({ sumShort, sumSoft, sumPre, sumChanges, sumVariety, sumRate, sumRate2 });
+  const savedAgg = () => ({ sumShort, sumSoft, sumPre, sumChanges, sumVariety, sumOver, sumRate, sumRate2 });
 
   function touch(si: number) {
     if (si < 0) return;
@@ -664,7 +776,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       } else {
         rollback(mark);
         for (const si of touched) stats[si] = saved.get(si)!;
-        ({ sumShort, sumSoft, sumPre, sumChanges, sumVariety, sumRate, sumRate2 } = agg);
+        ({ sumShort, sumSoft, sumPre, sumChanges, sumVariety, sumOver, sumRate, sumRate2 } = agg);
       }
     }
   }
@@ -680,6 +792,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   for (let i = 0; i < N; i++) refresh(i);
 
   function proposeMove(): boolean {
+    if (organicMovable.length && rng.next() < 0.03) return moveRePlatoon();
     const r = rng.next();
     if (unfilledCount > 0 && r < 0.3) return moveFillEmpty();
     if (r < 0.45) return moveReplace();
@@ -710,7 +823,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     if (si === old || inUnit(si, u)) return false;
     touch(old);
     if (old >= 0) setSeat(u.idx, k, -1);
-    if (!fits(si, u)) return false;
+    if (!fits(si, u, k)) return false;
     setSeat(u.idx, k, si);
     touch(si);
     return true;
@@ -732,9 +845,9 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     touch(b);
     setSeat(u1.idx, k1, -1);
     setSeat(u2.idx, k2, -1);
-    if (!fits(b, u1)) return false;
+    if (!fits(b, u1, k1)) return false;
     setSeat(u1.idx, k1, b);
-    if (!fits(a, u2)) return false;
+    if (!fits(a, u2, k2)) return false;
     setSeat(u2.idx, k2, a);
     return true;
   }
@@ -757,17 +870,41 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     for (let i = 0; i < ks.length; i++) {
       const b = crew2[i];
       if (b >= 0) {
-        if (inUnit(b, u1) || !fits(b, u1)) return false;
+        if (inUnit(b, u1) || !fits(b, u1, ks[i])) return false;
         setSeat(u1.idx, ks[i], b);
       }
     }
     for (let i = 0; i < ks.length; i++) {
       const a = crew1[i];
       if (a >= 0) {
-        if (inUnit(a, u2) || !fits(a, u2)) return false;
+        if (inUnit(a, u2) || !fits(a, u2, ks[i])) return false;
         setSeat(u2.idx, ks[i], a);
       }
     }
+    return true;
+  }
+
+  /** Hand an organic shift to another platoon: empty its seats (drivers aside) and fill them from that platoon. */
+  function moveRePlatoon(): boolean {
+    const u = rng.pick(organicMovable);
+    const ks = u.seats
+      .map((_, k) => k)
+      .filter((k) => !u.fixedSeat[k] && u.seats[k].kind !== 'driver')
+      .sort((a, b) => kindRank(u.seats[a].kind) - kindRank(u.seats[b].kind));
+    if (!ks.length) return false;
+    const current = crewPlatoons(u);
+    const ps = new Set<string>();
+    for (const k of ks) for (const si of seatCands[u.idx][k]) if (!current.has(platoonOf[si])) ps.add(platoonOf[si]);
+    if (!ps.size) return false;
+    const p = rng.pick([...ps].sort());
+    for (const k of ks) {
+      if (u.occ[k] < 0) continue;
+      touch(u.occ[k]);
+      setSeat(u.idx, k, -1);
+    }
+    // soldiers of p busy elsewhere may be pulled out, and their seats refilled (an ejection chain)
+    const chain = new Set<number>();
+    for (const k of ks) fillSeat(u, k, 2, chain, p);
     return true;
   }
 
@@ -793,13 +930,13 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
    * up to 3 clashing units, whose seats are then refilled recursively (an ejection chain).
    * Returns false only if nothing changed; seats left empty are judged by the cost.
    */
-  function fillSeat(u: Unit, k: number, depth: number, chain: Set<number>): boolean {
-    const cands = seatCands[u.idx][k];
+  function fillSeat(u: Unit, k: number, depth: number, chain: Set<number>, only?: string): boolean {
+    const cands = only === undefined ? seatCands[u.idx][k] : seatCands[u.idx][k].filter((si) => platoonOf[si] === only);
     if (!cands.length) return false;
     for (let t = 0; t < 6; t++) {
       const y = rng.pick(cands);
       if (chain.has(y) || inUnit(y, u)) continue;
-      if (fits(y, u)) {
+      if (fits(y, u, k)) {
         touch(y);
         setSeat(u.idx, k, y);
         return true;
@@ -816,7 +953,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       const mark = journal.length;
       touch(y);
       for (const [v, j] of seats) setSeat(v.idx, j, -1);
-      if (!fits(y, u)) {
+      if (!fits(y, u, k)) {
         rollback(mark);
         continue;
       }
@@ -858,7 +995,9 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     let busy = 0;
     let rest = 0;
     let other = 0;
+    let otherPlatoon = 0;
     let total = 0;
+    const crew = organic[u.idx] && seat.kind !== 'driver' ? crewPlatoons(u) : new Set<string>();
     const busyTasks = new Set<string>();
     for (let si = 0; si < N; si++) {
       if (!canAuto[si] || !acceptsSeat(si, u, seat)) continue;
@@ -878,6 +1017,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       }
       if (overlap) busy++;
       else if (restHit) rest++;
+      else if (crew.size && !crew.has(platoonOf[si])) otherPlatoon++;
       else other++;
     }
     const parts: string[] = [];
@@ -885,12 +1025,91 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     if (busy) parts.push(`${busy} משובצים במשימה אחרת (${[...busyTasks].join(', ')})`);
     if (rest) parts.push(`${rest} במנוחת חובה`);
     if (constraint) parts.push(`${constraint} חסומים באילוץ`);
+    if (otherPlatoon) parts.push(`${otherPlatoon} פנויים ממחלקה אחרת (המשמרת אורגנית)`);
     if (other) parts.push(`${other} חסומים באילוץ יומי או זוגי`);
     if (total === 0) return `${label}: חסר ${what}. אין ${plural} במחלקות שמשובצות אוטומטית`;
     return `${label}: חסר ${what}. מתוך ${total} ${plural}: ${parts.join(', ') || 'אין מועמד חוקי'}`;
   }
 
   const historyAssignments = input.assignments.filter((a) => !periodIds.has(a.shiftId));
+  const notes = [...platoonNotes(), ...overtimeNotes()];
+
+  /** "מחלקה X לא יכלה לתפוס, ולכן Y": an organic task moved to another platoon because the one before could not hold it. */
+  function platoonNotes(): ScheduleNote[] {
+    const out: ScheduleNote[] = [];
+    const majority = (ps: string[]) => {
+      const c = new Map<string, number>();
+      for (const p of ps) c.set(p, (c.get(p) ?? 0) + 1);
+      return [...c].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+    };
+    // who held each organic task, shift by shift: history first, then this schedule
+    const held = new Map<string, Array<{ start: number; platoon: string; u?: Unit }>>();
+    const add = (taskId: string, start: number, platoon: string | null, u?: Unit) => {
+      if (!platoon) return;
+      const l = held.get(taskId) ?? [];
+      l.push({ start, platoon, u });
+      held.set(taskId, l);
+    };
+    const histByShift = new Map<string, string[]>();
+    for (const a of input.assignments) {
+      if (periodIds.has(a.shiftId) || a.role === 'driver') continue;
+      const p = ctx.soldiers.get(a.soldierId)?.platoonId;
+      if (p) histByShift.set(a.shiftId, [...(histByShift.get(a.shiftId) ?? []), p]);
+    }
+    for (const [id, ps] of histByShift) {
+      const sh = ctx.shifts.get(id);
+      const task = sh && ctx.tasks.get(sh.taskId);
+      if (sh && task && isOrganic(task)) add(task.id, sh.start, majority(ps));
+    }
+    for (const u of units) {
+      if (!organic[u.idx]) continue;
+      const ps: string[] = [];
+      u.seats.forEach((seat, k) => {
+        if (seat.kind !== 'driver' && u.occ[k] >= 0) ps.push(platoonOf[u.occ[k]]);
+      });
+      for (const x of u.locked) if (!u.occ.includes(x) && !soldiers[x].isDriver) ps.push(platoonOf[x]);
+      add(u.task.id, u.start, majority(ps), u);
+    }
+    const name = (p: string) => ctx.platoonNames.get(p) ?? p;
+    for (const [, list] of held) {
+      list.sort((a, b) => a.start - b.start);
+      for (let i = 1; i < list.length; i++) {
+        const { u, platoon: y } = list[i];
+        const x = list[i - 1].platoon;
+        if (!u || x === y) continue;
+        const need = u.seats.filter((seat) => seat.kind !== 'driver').length;
+        const lvl = minCommanderLevel(u.task);
+        let free = 0;
+        let commanders = 0;
+        for (let si = 0; si < N; si++) {
+          if (platoonOf[si] !== x || !elig[u.idx][si] || !(inUnit(si, u) || fits(si, u, -1))) continue;
+          free++;
+          if (soldiers[si].commanderLevel >= lvl) commanders++;
+        }
+        if (free >= need && commanders >= u.task.requiredCommanders) continue;
+        const why = free >= need ? 'אין לה מפקד פנוי' : `יש לה ${free} פנויים מתוך ${need}`;
+        out.push({ day: u.shifts[0].day, text: `${formatRange(u.start, u.end)}, ${u.task.name}: ${name(x)} לא יכלה לתפוס (${why}), ולכן ${name(y)} תופסת` });
+      }
+    }
+    return out;
+  }
+
+  /** Soldiers over the daily limit, to be made up for the next day. */
+  function overtimeNotes(): ScheduleNote[] {
+    if (dailyLimit <= 0) return [];
+    const out: ScheduleNote[] = [];
+    for (let si = 0; si < N; si++) {
+      const perDay = hoursPerDay(itemsOf(si));
+      for (const d of period.days) {
+        const h = perDay.get(d) ?? 0;
+        if (h <= dailyLimit + 1e-9) continue;
+        const hh = Number.isInteger(h) ? String(h) : h.toFixed(1);
+        out.push({ day: d, text: `${soldiers[si].firstName} ${soldiers[si].lastName}: ${hh} שעות ב-${d.slice(8, 10)}/${d.slice(5, 7)} (מעל ${dailyLimit}). לפצות ביום שאחרי` });
+      }
+    }
+    return out;
+  }
+
   const violations = validate(input, allShifts, [...historyAssignments, ...assignments], { period });
 
   const mg = globalMinGap();
@@ -903,6 +1122,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     preLeaveBroken: sumPre,
     changes: sumChanges,
     repeats: round2(sumVariety),
+    overtime: round2(sumOver),
     unfilled: unfilledCount,
   };
   return {
@@ -911,6 +1131,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     score,
     violations,
     unfilled,
+    notes,
     stats: { iterations, elapsedMs: Date.now() - started },
   };
 }

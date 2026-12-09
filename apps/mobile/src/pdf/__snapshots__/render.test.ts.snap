@@ -26,6 +26,8 @@ table.block td.body { line-height: 1.25; }
 .line.tint { margin: 0 -0.8mm; padding: 0 0.8mm; }
 .note { color: #cc0000; }
 .empty { text-align: center; color: #555; padding: 10mm 0; }
+.notes { border: 1px solid #000; padding: 1mm 2mm; page-break-inside: avoid; break-inside: avoid; }
+.notes b { display: block; }
 </style>
 </head>
 <body>

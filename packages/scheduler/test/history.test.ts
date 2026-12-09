@@ -95,11 +95,13 @@ describe.skipIf(!HAS_031226)('past schedule — 03/12 from the real PDF', async 
     if (!r.ok) throw new Error(r.error);
     const settings = withDefaults(imp.settings);
     const period = publicationPeriod('2026-12-04', settings);
-    const next = solve({ ...imp, settings, period, assignments: r.day.assignments, historyShifts: r.day.shifts }, { seed: 1, timeLimitMs: 5000 });
+    // a fixed number of iterations (not the clock) keeps the result the same on every machine
+    const next = solve({ ...imp, settings, period, assignments: r.day.assignments, historyShifts: r.day.shifts }, { seed: 1, maxIterations: 400_000, timeLimitMs: 60_000 });
     // 04-05/12 are short of people in the Control sheet, so some seats stay empty; no rule is broken
     // against the imported day (rest after the night shift of 03/12 included)
     const errs = next.violations.filter((v) => v.severity === "error" && !["UNDERSTAFFED", "NO_COMMANDER"].includes(v.code));
     expect(errs).toEqual([]);
-    expect(next.score.repeats).toBeLessThan(3);
+    // organic shifts and the daily-hours limit leave less room for rotating posts
+    expect(next.score.repeats).toBeLessThanOrEqual(4);
   });
 });

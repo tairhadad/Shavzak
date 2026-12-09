@@ -2,7 +2,7 @@
  * Printed schedule (שבצ"ק) as HTML, laid out like docs/reference/שבצק 021226.pdf.
  * Pure: no React Native imports, so it can be unit/snapshot tested and reused for preview.
  */
-import { at, clockOf, type Assignment, type Minute, type Platoon, type Settings, type Shift, type Soldier, type Task } from '@shavzak/scheduler';
+import { at, clockOf, type Assignment, type Minute, type Platoon, type ScheduleNote, type Settings, type Shift, type Soldier, type Task } from '@shavzak/scheduler';
 import { dayLabel, fullName, platoonColor } from '@/ui/format';
 
 export interface PrintData {
@@ -12,6 +12,8 @@ export interface PrintData {
   settings: Pick<Settings, 'dayStart'>;
   shifts: Shift[];
   assignments: Assignment[];
+  /** printed under the day's tables */
+  notes?: ScheduleNote[];
 }
 
 export interface PrintOptions {
@@ -75,6 +77,8 @@ table.block td.body { line-height: 1.25; }
 .line.tint { margin: 0 -0.8mm; padding: 0 0.8mm; }
 .note { color: ${NOTE_FG}; }
 .empty { text-align: center; color: #555; padding: 10mm 0; }
+.notes { border: 1px solid #000; padding: 1mm 2mm; page-break-inside: avoid; break-inside: avoid; }
+.notes b { display: block; }
 </style>
 </head>
 <body>
@@ -89,9 +93,12 @@ function renderDay(data: PrintData, day: string, opts: PrintOptions): string {
   const body = layout.blocks.length
     ? layout.blocks.map((b) => renderBlock(b, layout.units)).join('\n')
     : '<div class="empty">אין שיבוצים ליום זה</div>';
+  const notes = (data.notes ?? []).filter((n) => n.day === day);
+  const notesHtml = notes.length ? `
+<div class="notes"><b>הערות</b>${notes.map((n) => `<div>${esc(n.text)}</div>`).join('')}</div>` : '';
   return `<section class="page" style="font-size:${font}pt">
 <div class="title">${esc(dayLabel(day))}</div>
-${body}
+${body}${notesHtml}
 </section>`;
 }
 
