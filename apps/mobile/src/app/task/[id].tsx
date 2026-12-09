@@ -42,6 +42,7 @@ export default function TaskForm() {
   const [light, setLight] = useState(t?.light ?? false);
   const [noDailyLimit, setNoDailyLimit] = useState(t?.noDailyLimit ?? false);
   const [splittable, setSplittable] = useState(t?.splittable ?? false);
+  const [concurrent, setConcurrent] = useState(t?.concurrent ?? false);
   const [disabled, setDisabled] = useState(t?.disabled ?? false);
   const [tried, setTried] = useState(false);
 
@@ -91,6 +92,7 @@ export default function TaskForm() {
       light: light || undefined,
       noDailyLimit: noDailyLimit || undefined,
       splittable: splittable || undefined,
+      concurrent: concurrent || undefined,
       order: t?.order ?? 0,
       disabled: disabled || undefined,
     };
@@ -137,7 +139,7 @@ export default function TaskForm() {
         ))}
       </Row>
       <SwitchRow label="שיבוץ אורגני" value={organic} onChange={setOrganic} hint="כל המשמרת מאותה מחלקה (נהגים לא נספרים). אם אין מספיק חיילים פנויים במחלקה אחת, המקום נשאר ריק עם הסבר" />
-      <SwitchRow label="אותו צוות לכל היום" value={sameCrew} onChange={setSameCrew} hint="כמו כרמל רכוב: בלי מנוחה בין המשמרות של אותו יום" />
+      <SwitchRow label="אותו צוות לכל היום" value={sameCrew} onChange={setSameCrew} hint="כמו כרמל רכוב: בלי מנוחה בין המשמרות של אותו יום. אם אין צוות שיכול להחזיק את כל היום, כל משמרת מקבלת צוות משלה" />
 
       <Title>כוח אדם</Title>
       <Row gap={space.sm}>
@@ -173,6 +175,7 @@ export default function TaskForm() {
       <SwitchRow label="משימה קלה" value={light} onChange={setLight} hint="בין שתי משימות קלות אין מנוחה מינימלית (אילוץ מנוחה אישי של חייל עדיין נשמר)" />
       <SwitchRow label="לא נספרת בשעות היומיות" value={noDailyLimit} onChange={setNoDailyLimit} hint="השעות שלה לא נספרות במגבלת השעות ביום, בלי הערה ובלי פיצוי למחרת" />
       <SwitchRow label="מותר לפצל משמרת" value={splittable} onChange={setSplittable} hint="אם אין מי שיחזיק את כל המשמרת, היא מתחלקת בין שני חיילים עם החלפה באמצע" />
+      <SwitchRow label="אפשר במקביל למשימות אחרות" value={concurrent} onChange={setConcurrent} hint="כמו ק מוצב: מי שמחזיק אותה יכול באותו זמן להיות במשימה אחרת (שאינה במקביל), בלי מנוחה ביניהן" />
 
       <Title>תצוגה</Title>
       <SwitchRow label="להציג בשבצ״ק המודפס" value={showInPrint} onChange={setShow} />

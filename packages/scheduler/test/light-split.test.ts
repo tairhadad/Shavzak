@@ -100,3 +100,57 @@ describe('splitting a shift nobody can hold whole', () => {
     expect(v.filter((e) => e.code === 'UNDERSTAFFED' || e.code === 'OVERSTAFFED')).toEqual([]);
   });
 });
+
+describe('same crew all day, unless no crew can hold the whole day', () => {
+  const patrol = task({ id: 'rk', name: 'כרמל רכוב', shiftDurationMin: 480, requiredSoldiers: 2, sameCrewAllDay: true, mixedPlatoons: true });
+
+  it('one crew for the day when it can', () => {
+    const soldiers = [soldier({ id: 'a', platoonId: 'pa' }), soldier({ id: 'b', platoonId: 'pa' }), soldier({ id: 'c', platoonId: 'pa' })];
+    const r = solve(input({ soldiers, tasks: [patrol] }), FAST);
+    expect(r.unfilled).toEqual([]);
+    expect(new Set(r.assignments.map((a) => a.soldierId)).size).toBe(2);
+    expect(r.notes.filter((n) => n.text.includes('צוות'))).toEqual([]);
+  });
+
+  it('a crew per shift when people leave during the day, with a note', () => {
+    // a and b go home at 14:00, c and d arrive at 14:00: no pair is on base the whole day
+    const soldiers = ['a', 'b', 'c', 'd'].map((id) => soldier({ id, platoonId: 'pa' }));
+    const from = period.from;
+    const availability = [
+      ...['a', 'b'].map((id) => ({ id: `h-${id}`, soldierId: id, kind: 'other' as const, from: from + 480, to: from + 1440 })),
+      ...['c', 'd'].map((id) => ({ id: `h-${id}`, soldierId: id, kind: 'other' as const, from, to: from + 480 })),
+    ];
+    const r = solve(input({ soldiers, tasks: [patrol], availability }), FAST);
+    expect(r.unfilled).toEqual([]);
+    expect(r.notes.map((n) => n.text)).toContain('02/12 06:00-06:00, כרמל רכוב: אין צוות אחד שיכול להחזיק את כל היום, ולכן צוות לכל משמרת');
+    expect(r.violations.filter((v) => v.severity === 'error')).toEqual([]);
+  });
+});
+
+describe('a concurrent task is held alongside the others', () => {
+  const duty = task({ id: 'k', name: 'ק מוצב', shiftDurationMin: 1440, concurrent: true });
+  const post = task({ id: 'p', name: 'עמדה', shiftDurationMin: 480 });
+
+  it('one soldier holds ק מוצב and a post at the same time', () => {
+    const soldiers = [soldier({ id: 'x', platoonId: 'pa' }), soldier({ id: 'y', platoonId: 'pa' })];
+    const r = solve(input({ soldiers, tasks: [duty, post] }), FAST);
+    expect(r.unfilled).toEqual([]);
+    expect(r.violations.filter((v) => v.severity === 'error')).toEqual([]);
+  });
+
+  it('without the switch the same roster leaves a seat empty', () => {
+    const soldiers = [soldier({ id: 'x', platoonId: 'pa' }), soldier({ id: 'y', platoonId: 'pa' })];
+    expect(solve(input({ soldiers, tasks: [{ ...duty, concurrent: false }, post] }), FAST).unfilled.length).toBeGreaterThan(0);
+  });
+
+  it('validate: no double booking against a concurrent task, but two concurrent tasks still clash', () => {
+    const shifts = generateShifts([duty, post], period.from, period.to, settings);
+    const d = shifts.find((s) => s.taskId === 'k')!;
+    const p = shifts.find((s) => s.taskId === 'p')!;
+    const a = (sh: typeof d, id: string): Assignment => ({ id, shiftId: sh.id, soldierId: 'x', role: 'soldier', locked: true });
+    const base = data({ platoons: [P], soldiers: [soldier({ id: 'x', platoonId: 'pa' })], tasks: [duty, post] });
+    expect(validate(base, shifts, [a(d, '1'), a(p, '2')]).filter((v) => v.code === 'DOUBLE_BOOKED')).toEqual([]);
+    const both = { ...base, tasks: [duty, { ...post, concurrent: true }] };
+    expect(validate(both, shifts, [a(d, '1'), a(p, '2')]).filter((v) => v.code === 'DOUBLE_BOOKED')).toHaveLength(1);
+  });
+});

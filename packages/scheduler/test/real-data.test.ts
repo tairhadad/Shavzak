@@ -58,6 +58,11 @@ function runWeek(availability: Availability[]) {
   return { results, all, history, historyShifts };
 }
 
+function emptyHours(r: SolveResult): number {
+  const byId = new Map(r.shifts.map((s) => [s.id, s]));
+  return r.unfilled.reduce((h, u) => h + u.shiftIds.reduce((x, id) => x + (byId.get(id)!.end - byId.get(id)!.start) / 60, 0), 0);
+}
+
 /** Every error must be an empty seat the solver reported; no hard rule is ever broken. */
 function onlyUnfilledErrors(r: SolveResult) {
   const errs = r.violations.filter((v) => v.severity === 'error');
@@ -113,16 +118,18 @@ describe('real data — with home leaves Thursday → Sunday', () => {
 describe('real data — availability from the Control sheet as is', () => {
   // With this availability no full schedule exists on 03/12 and 04-05/12 (proven with an exact
   // ILP before shifts were organic: at least 2 and 10 seats stay empty). Organic shifts (one
-  // platoon per shift) cost a few more seats on 03/12; the solver must break no rule and explain
-  // every empty seat.
+  // platoon per shift) cost a few more seats on 03/12. A same-crew day nobody can hold whole is
+  // staffed shift by shift. The solver must break no rule and explain every empty seat.
   const imp = realData();
   const week = runWeek(imp.availability);
   it('feasible days are full; tight days leave only the unavoidable seats empty', () => {
     const counts = week.results.map(({ r }) => r.unfilled.length);
+    // empty seat-hours: a same-crew day staffed shift by shift reports a seat per shift
+    const hours = week.results.map(({ r }) => emptyHours(r));
     expect(counts[0]).toBe(0);
     expect(counts[1]).toBe(0);
-    expect(counts[2]).toBeLessThanOrEqual(4);
-    expect(counts[3]).toBeLessThanOrEqual(10);
+    expect(hours[2]).toBeLessThanOrEqual(80);
+    expect(hours[3]).toBeLessThanOrEqual(240);
     expect(counts[5]).toBe(0);
     for (const { r } of week.results) {
       onlyUnfilledErrors(r);

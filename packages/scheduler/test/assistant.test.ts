@@ -164,12 +164,13 @@ describe('spec examples', () => {
     const d = world();
     const period = publicationPeriod('2026-12-03', d.settings);
     d.shifts = generateShifts(d.tasks, period.from, period.to, d.settings);
-    d.assignments = solve({ ...d, constraints: [], period, assignments: [] }, { seed: 1, timeLimitMs: 1500 }).assignments;
+    d.assignments = solve({ ...d, constraints: [], period, assignments: [] }, { seed: 1, maxIterations: 30_000, timeLimitMs: 60_000 }).assignments;
     const shiftOf = new Map(d.shifts.map((s) => [s.id, s]));
     const night = d.assignments.find((a) => shiftOf.get(a.shiftId)!.start === at('2026-12-03', '22:00'))!;
     const a = d.soldiers.find((s) => s.id === night.soldierId)!;
-    // b: someone of a's platoon with no shift at all at 22:00, so only a's assignment matches
-    const busy = new Set(d.assignments.filter((x) => shiftOf.get(x.shiftId)!.start === at('2026-12-03', '22:00')).map((x) => x.soldierId));
+    // b: someone of a's platoon with no shift at all at 22:00 (none starting then, none running through it), so only a's assignment matches
+    const t22 = at('2026-12-03', '22:00');
+    const busy = new Set(d.assignments.filter((x) => shiftOf.get(x.shiftId)!.start <= t22 && t22 < shiftOf.get(x.shiftId)!.end).map((x) => x.soldierId));
     const b = d.soldiers.find((s) => s.active && !busy.has(s.id) && s.platoonId === a.platoonId)!;
     const r = run(d, 'swap_assignments', { soldier_a: `${b.firstName} ${b.lastName}`, soldier_b: `${a.firstName} ${a.lastName}`, date: '2026-12-03', time: '22:00' });
     if (r.kind !== 'action' || r.action.kind !== 'swap') throw new Error(JSON.stringify(r));
@@ -182,7 +183,7 @@ describe('spec examples', () => {
     const d = world();
     const period = publicationPeriod('2026-12-03', d.settings);
     d.shifts = generateShifts(d.tasks, period.from, period.to, d.settings);
-    d.assignments = solve({ ...d, constraints: [], period, assignments: [] }, { seed: 1, timeLimitMs: 1500 }).assignments;
+    d.assignments = solve({ ...d, constraints: [], period, assignments: [] }, { seed: 1, maxIterations: 30_000, timeLimitMs: 60_000 }).assignments;
     const free = run(d, 'answer_question', { kind: 'free_at', date: '2026-12-03', time: '10:00' });
     expect(free.kind).toBe('answer');
     if (free.kind === 'answer') expect(free.text).toMatch(/^פנויים ב-03\/12 10:00 \(\d+\):/);

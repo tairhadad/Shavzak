@@ -93,6 +93,11 @@ export interface Task {
    * one until a changeover time and one after it.
    */
   splittable?: boolean;
+  /**
+   * Held alongside other tasks (e.g. ק מוצב): it doesn't block the soldier from a task that is not
+   * concurrent, and needs no rest around it. Two concurrent tasks still can't overlap.
+   */
+  concurrent?: boolean;
   order: number;
   /** temporarily disabled (no shifts generated) */
   disabled?: boolean;
@@ -274,6 +279,8 @@ export interface SolveOptions {
   timeLimitMs?: number;
   /** local-search iterations; with a fixed seed the result is deterministic if this limit is reached first */
   maxIterations?: number;
+  /** same-crew blocks ("taskId|day") to staff shift by shift; set by the solver itself when a day's crew can't be found */
+  splitCrewBlocks?: string[];
 }
 
 export interface UnfilledSeat {
