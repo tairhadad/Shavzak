@@ -43,6 +43,7 @@ export default function TaskForm() {
   const [noDailyLimit, setNoDailyLimit] = useState(t?.noDailyLimit ?? false);
   const [splittable, setSplittable] = useState(t?.splittable ?? false);
   const [concurrent, setConcurrent] = useState(t?.concurrent ?? false);
+  const [outsidePost, setOutsidePost] = useState(t?.outsidePost ?? false);
   const [disabled, setDisabled] = useState(t?.disabled ?? false);
   const [tried, setTried] = useState(false);
 
@@ -93,6 +94,7 @@ export default function TaskForm() {
       noDailyLimit: noDailyLimit || undefined,
       splittable: splittable || undefined,
       concurrent: concurrent || undefined,
+      outsidePost: outsidePost || undefined,
       order: t?.order ?? 0,
       disabled: disabled || undefined,
     };
@@ -175,7 +177,8 @@ export default function TaskForm() {
       <SwitchRow label="משימה קלה" value={light} onChange={setLight} hint="בין שתי משימות קלות אין מנוחה מינימלית (אילוץ מנוחה אישי של חייל עדיין נשמר)" />
       <SwitchRow label="לא נספרת בשעות היומיות" value={noDailyLimit} onChange={setNoDailyLimit} hint="השעות שלה לא נספרות במגבלת השעות ביום, בלי הערה ובלי פיצוי למחרת" />
       <SwitchRow label="מותר לפצל משמרת" value={splittable} onChange={setSplittable} hint="אם אין מי שיחזיק את כל המשמרת, היא מתחלקת בין שני חיילים עם החלפה באמצע" />
-      <SwitchRow label="אפשר במקביל למשימות אחרות" value={concurrent} onChange={setConcurrent} hint="כמו ק מוצב: מי שמחזיק אותה יכול באותו זמן להיות במשימה אחרת (שאינה במקביל), בלי מנוחה ביניהן" />
+      <SwitchRow label="אפשר במקביל למשימות אחרות" value={concurrent} onChange={setConcurrent} hint="כמו ק מוצב: מי שמחזיק אותה יכול באותו זמן להיות במשימה אחרת בתוך המוצב, בלי מנוחה ביניהן" />
+      <SwitchRow label="מחוץ למוצב" value={outsidePost} onChange={setOutsidePost} hint="כמו סיור או כרמל רכוב: מי שמחזיק משימה שמסומנת ״אפשר במקביל״ לא יכול להיות בה באותו זמן" />
 
       <Title>תצוגה</Title>
       <SwitchRow label="להציג בשבצ״ק המודפס" value={showInPrint} onChange={setShow} />

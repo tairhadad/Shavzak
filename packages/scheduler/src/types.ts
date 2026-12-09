@@ -94,10 +94,13 @@ export interface Task {
    */
   splittable?: boolean;
   /**
-   * Held alongside other tasks (e.g. ק מוצב): it doesn't block the soldier from a task that is not
-   * concurrent, and needs no rest around it. Two concurrent tasks still can't overlap.
+   * Held alongside other tasks inside the post (e.g. ק מוצב): it doesn't block the soldier from a
+   * task that is not concurrent and not outsidePost, and needs no rest around it. Two concurrent
+   * tasks still can't overlap.
    */
   concurrent?: boolean;
+  /** done outside the post (patrol, vehicle): can't be held together with a concurrent task */
+  outsidePost?: boolean;
   order: number;
   /** temporarily disabled (no shifts generated) */
   disabled?: boolean;

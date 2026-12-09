@@ -1,5 +1,6 @@
 import { buildContext, pairPartner, soldierHardMinRest, type Context } from './context';
 import {
+  heldAlongside,
   inDateRange,
   isOrganic,
   minCommanderLevel,
@@ -130,8 +131,8 @@ export function validate(data: SchedulingData, shifts: Shift[], assignments: Ass
       for (let j = i + 1; j < list.length && list[j].from < list[i].to; j++) {
         if (!inScope(list[i].shift) && !inScope(list[j].shift)) continue;
         if (list[i].shift.id === list[j].shift.id) continue;
-        // a concurrent task (e.g. ק מוצב) is held alongside the others
-        if (!!list[i].task.concurrent !== !!list[j].task.concurrent) continue;
+        // a concurrent task (e.g. ק מוצב) is held alongside the tasks inside the post
+        if (heldAlongside(list[i].task, list[j].task)) continue;
         out.push(v('DOUBLE_BOOKED', 'error', `${name} משובץ ב${list[i].task.name} וב${list[j].task.name} באותו זמן (${formatRange(Math.max(list[i].from, list[j].from), Math.min(list[i].to, list[j].to))})`, [list[i].shift.id, list[j].shift.id], [soldierId]));
       }
       const same = (x: Item) => !!x.task.concurrent === !!list[i].task.concurrent;

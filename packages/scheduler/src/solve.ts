@@ -10,6 +10,7 @@ import { Rng } from './rng';
 import {
   autoAssignable,
   daysOnBase,
+  heldAlongside,
   inDateRange,
   isOrganic,
   minCommanderLevel,
@@ -444,8 +445,9 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   function fits(si: number, u: Unit, k: number): boolean {
     if (!elig[u.idx][si]) return false;
     if (k >= 0 && !platoonOk(si, u, k)) return false;
-    const check = (x: { from: number; to: number; restAfter: number; crewKey: string | null; light: boolean; concurrent: boolean }) => {
-      if (x.concurrent !== !!u.task.concurrent) return true;
+    const check = (x: { from: number; to: number; restAfter: number; crewKey: string | null; light: boolean; concurrent: boolean; taskId: string }) => {
+      // a concurrent task and another one: no rest between them; together only inside the post
+      if (x.concurrent !== !!u.task.concurrent) return heldAlongside(ctx.tasks.get(x.taskId)!, u.task) || !overlaps(x.from, x.to, u.start, u.end);
       if (x.crewKey && x.crewKey === u.crewKey) return !overlaps(x.from, x.to, u.start, u.end);
       if (x.to <= u.start) return u.start - x.to >= restBetween(si, x.restAfter, x.light, u.task);
       if (u.end <= x.from) return x.from - u.end >= restBetween(si, unitRest(u, si), x.light, u.task);
@@ -454,7 +456,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     for (const x of fixedItems[si]) if (!check(x)) return false;
     for (const ui of memberUnits[si]) {
       const o = units[ui];
-      if (!check({ from: o.start, to: o.end, restAfter: unitRest(o, si), crewKey: o.crewKey, light: !!o.task.light, concurrent: !!o.task.concurrent })) return false;
+      if (!check({ from: o.start, to: o.end, restAfter: unitRest(o, si), crewKey: o.crewKey, light: !!o.task.light, concurrent: !!o.task.concurrent, taskId: o.task.id })) return false;
     }
     for (const c of maxPerDayCons[si]) {
       if (!c.hard) continue;
@@ -972,7 +974,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   function conflictsOf(x: number, u: Unit): number[] {
     return [...memberUnits[x]].filter((vi) => {
       const v = units[vi];
-      if (!!v.task.concurrent !== !!u.task.concurrent) return false;
+      if (!!v.task.concurrent !== !!u.task.concurrent) return !heldAlongside(v.task, u.task) && overlaps(v.start, v.end, u.start, u.end);
       return v.end + unitRest(v, x) > u.start && u.end + unitRest(u, x) > v.start;
     });
   }
@@ -1045,7 +1047,10 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     const cons = ctx.constraints.get(s.id)!;
     for (const c of cons.perShift) if (c.hard && shiftBreaksConstraint(c, part, settings)) return false;
     for (const x of itemsOf(si)) {
-      if (x.concurrent !== !!u.task.concurrent) continue;
+      if (x.concurrent !== !!u.task.concurrent) {
+        if (!heldAlongside(ctx.tasks.get(x.taskId)!, u.task) && overlaps(x.from, x.to, from, to)) return false;
+        continue;
+      }
       if (x.to <= from) {
         if (from - x.to < restBetween(si, x.restAfter, x.light, u.task)) return false;
       } else if (to <= x.from) {
@@ -1164,7 +1169,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       let overlap = false;
       let restHit = false;
       for (const x of itemsOf(si)) {
-        if (x.concurrent !== !!u.task.concurrent) continue;
+        if (x.concurrent !== !!u.task.concurrent && heldAlongside(ctx.tasks.get(x.taskId)!, u.task)) continue;
         if (overlaps(x.from, x.to, u.start, u.end)) {
           overlap = true;
           busyTasks.add(ctx.tasks.get(x.taskId)?.name ?? x.taskId);

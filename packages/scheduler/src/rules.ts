@@ -107,6 +107,12 @@ export function requiredRestAfter(task: Task, settings: Settings, soldierMinRest
   return Math.max(task.restAfterMin ?? settings.defaultMinRestMin, soldierMinRest);
 }
 
+/** Can one soldier hold both tasks at the same time? Only a concurrent task with one inside the post. */
+export function heldAlongside(a: Task, b: Task): boolean {
+  if (!!a.concurrent === !!b.concurrent) return false;
+  return !(a.concurrent ? b.outsidePost : a.outsidePost);
+}
+
 export function minCommanderLevel(task: Task): number {
   return task.minCommanderLevel ?? 1;
 }

@@ -152,5 +152,21 @@ describe('a concurrent task is held alongside the others', () => {
     expect(validate(base, shifts, [a(d, '1'), a(p, '2')]).filter((v) => v.code === 'DOUBLE_BOOKED')).toEqual([]);
     const both = { ...base, tasks: [duty, { ...post, concurrent: true }] };
     expect(validate(both, shifts, [a(d, '1'), a(p, '2')]).filter((v) => v.code === 'DOUBLE_BOOKED')).toHaveLength(1);
+    const outside = { ...base, tasks: [duty, { ...post, outsidePost: true }] };
+    expect(validate(outside, shifts, [a(d, '1'), a(p, '2')]).filter((v) => v.code === 'DOUBLE_BOOKED')).toHaveLength(1);
+  });
+
+  it('not together with a task outside the post (patrol), and the reason says so', () => {
+    const soldiers = [soldier({ id: 'x', platoonId: 'pa' }), soldier({ id: 'y', platoonId: 'pa' })];
+    const patrol = { ...post, name: 'סיור', outsidePost: true };
+    const r = solve(input({ soldiers, tasks: [duty, patrol] }), FAST);
+    expect(r.unfilled.length).toBeGreaterThan(0);
+    expect(r.violations.filter((v) => v.code === 'DOUBLE_BOOKED')).toEqual([]);
+    // the soldier on ק מוצב is never on patrol at the same time
+    const taskOf = new Map(r.shifts.map((s) => [s.id, s.taskId]));
+    const tasksOf = (id: string) => new Set(r.assignments.filter((a) => a.soldierId === id).map((a) => taskOf.get(a.shiftId)));
+    for (const s of soldiers) expect(tasksOf(s.id).has('k') && tasksOf(s.id).has('p')).toBe(false);
+    // the same roster with the patrol inside the post is filled
+    expect(solve(input({ soldiers, tasks: [duty, post] }), FAST).unfilled).toEqual([]);
   });
 });
