@@ -170,3 +170,17 @@ describe('a concurrent task is held alongside the others', () => {
     expect(solve(input({ soldiers, tasks: [duty, post] }), FAST).unfilled).toEqual([]);
   });
 });
+
+describe('tasks that may be short ("חסר באישור") give way to the ones that must be full', () => {
+  const a = task({ id: 'a', name: 'כרמל מוצב', shiftDurationMin: 1440 });
+  const b = task({ id: 'b', name: 'תאנה', shiftDurationMin: 1440 });
+
+  it('the only soldier goes to the task that must be full', () => {
+    const soldiers = [soldier({ id: 'x', platoonId: 'pa' })];
+    for (const [short, full] of [[a, b], [b, a]]) {
+      const r = solve(input({ soldiers, tasks: [{ ...short, canBeShort: true }, full] }), FAST);
+      expect(r.unfilled.map((u) => u.taskId)).toEqual([short.id]);
+      expect(r.score.unfilled).toBe(1);
+    }
+  });
+});

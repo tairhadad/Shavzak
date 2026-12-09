@@ -596,6 +596,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   let poolN = 0;
   for (let i = 0; i < N; i++) if (inPool[i]) poolN++;
   let unfilledCount = 0;
+  /** an empty seat of a task that may be short costs a quarter of one that must be full (exact in binary) */
+  const seatW = units.map((u) => (u.task.canBeShort ? 0.25 : 1));
 
   function rate(si: number, st: Stats): number {
     return st.load / onBase[si];
@@ -645,7 +647,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   }
 
   for (let i = 0; i < N; i++) refresh(i);
-  for (const u of units) for (let k = 0; k < u.seats.length; k++) if (u.occ[k] < 0) unfilledCount++;
+  // unfilledCount is weighted: a seat of a task that must be full counts more than one that may be short
+  for (const u of units) for (let k = 0; k < u.seats.length; k++) if (u.occ[k] < 0) unfilledCount += seatW[u.idx];
 
   // ---------- seat operations ----------
   type Change = { u: number; k: number; prev: number };
@@ -655,9 +658,9 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     const prev = u.occ[k];
     journal.push({ u: ui, k, prev });
     if (prev >= 0) memberUnits[prev].delete(ui);
-    else unfilledCount--;
+    else unfilledCount -= seatW[ui];
     if (si >= 0) memberUnits[si].add(ui);
-    else unfilledCount++;
+    else unfilledCount += seatW[ui];
     u.occ[k] = si;
   }
   function rollback(to: number) {
@@ -666,9 +669,9 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       const u = units[c.u];
       const cur = u.occ[c.k];
       if (cur >= 0) memberUnits[cur].delete(c.u);
-      else unfilledCount--;
+      else unfilledCount -= seatW[c.u];
       if (c.prev >= 0) memberUnits[c.prev].add(c.u);
-      else unfilledCount++;
+      else unfilledCount += seatW[c.u];
       u.occ[c.k] = c.prev;
     }
   }
@@ -684,7 +687,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       });
       return { u, ratio };
     })
-    .sort((a, b) => a.ratio - b.ratio || b.u.end - b.u.start - (a.u.end - a.u.start) || a.u.start - b.u.start)
+    // tasks that must be full pick first
+    .sort((a, b) => seatW[b.u.idx] - seatW[a.u.idx] || a.ratio - b.ratio || b.u.end - b.u.start - (a.u.end - a.u.start) || a.u.start - b.u.start)
     .map((x) => x.u);
 
   for (const u of order) {
@@ -1113,7 +1117,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       u.locked.add(s.a);
       u.locked.add(s.b);
       u.fixedSeat[k] = true;
-      unfilledCount--;
+      unfilledCount -= seatW[u.idx];
       refresh(s.a);
       refresh(s.b);
     }
@@ -1304,7 +1308,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     changes: sumChanges,
     repeats: round2(sumVariety),
     overtime: round2(sumOver),
-    unfilled: unfilledCount,
+    unfilled: unfilled.length,
   };
   // a day's crew wasn't found after all: try once more with those blocks staffed shift by shift
   const retry = units.filter((u) => u.shifts.length > 1 && u.occ.some((x, k) => x < 0 && !u.fixedSeat[k])).map((u) => u.crewKey!);

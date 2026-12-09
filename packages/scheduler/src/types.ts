@@ -101,6 +101,11 @@ export interface Task {
   concurrent?: boolean;
   /** done outside the post (patrol, vehicle): can't be held together with a concurrent task */
   outsidePost?: boolean;
+  /**
+   * A seat may stay empty with approval ("חסר באישור"): when there aren't enough soldiers, the
+   * other tasks are filled first.
+   */
+  canBeShort?: boolean;
   order: number;
   /** temporarily disabled (no shifts generated) */
   disabled?: boolean;

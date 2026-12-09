@@ -44,6 +44,7 @@ export default function TaskForm() {
   const [splittable, setSplittable] = useState(t?.splittable ?? false);
   const [concurrent, setConcurrent] = useState(t?.concurrent ?? false);
   const [outsidePost, setOutsidePost] = useState(t?.outsidePost ?? false);
+  const [canBeShort, setCanBeShort] = useState(t?.canBeShort ?? false);
   const [disabled, setDisabled] = useState(t?.disabled ?? false);
   const [tried, setTried] = useState(false);
 
@@ -95,6 +96,7 @@ export default function TaskForm() {
       splittable: splittable || undefined,
       concurrent: concurrent || undefined,
       outsidePost: outsidePost || undefined,
+      canBeShort: canBeShort || undefined,
       order: t?.order ?? 0,
       disabled: disabled || undefined,
     };
@@ -174,6 +176,7 @@ export default function TaskForm() {
         error={e('rest')}
       />
       <Field label="משקל קושי (1 = רגיל, 1.5 = קשה)" value={weight} onChangeText={setWeight} keyboardType="numeric" error={e('weight')} />
+      <SwitchRow label="אפשר לחסר חייל באישור" value={canBeShort} onChange={setCanBeShort} hint="כמו כרמל רכוב או תורן מפל״ג: כשאין מספיק חיילים, משימות בלי הסימון (תאנה, סיור, עמדות) מתמלאות קודם" />
       <SwitchRow label="משימה קלה" value={light} onChange={setLight} hint="בין שתי משימות קלות אין מנוחה מינימלית (אילוץ מנוחה אישי של חייל עדיין נשמר)" />
       <SwitchRow label="לא נספרת בשעות היומיות" value={noDailyLimit} onChange={setNoDailyLimit} hint="השעות שלה לא נספרות במגבלת השעות ביום, בלי הערה ובלי פיצוי למחרת" />
       <SwitchRow label="מותר לפצל משמרת" value={splittable} onChange={setSplittable} hint="אם אין מי שיחזיק את כל המשמרת, היא מתחלקת בין שני חיילים עם החלפה באמצע" />
