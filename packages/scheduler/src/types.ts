@@ -84,6 +84,15 @@ export interface Task {
   sameCrewAllDay?: boolean;
   /** 1 = normal, 1.5 = hard; used for load fairness */
   difficultyWeight: number;
+  /** light task: no minimum rest between it and another light task (the soldier's own rest constraint still holds) */
+  light?: boolean;
+  /** its hours don't count toward the daily limit (no overtime note, no make-up) */
+  noDailyLimit?: boolean;
+  /**
+   * When nobody can hold a whole shift, the solver may split a seat between two soldiers,
+   * one until a changeover time and one after it.
+   */
+  splittable?: boolean;
   order: number;
   /** temporarily disabled (no shifts generated) */
   disabled?: boolean;

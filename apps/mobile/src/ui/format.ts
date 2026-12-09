@@ -1,4 +1,4 @@
-import { addDays, clockOf, dateOf, dayOfWeek, type Platoon, type Soldier } from '@shavzak/scheduler';
+import { addDays, clockOf, dateOf, dayOfWeek, type Assignment, type Platoon, type Shift, type Soldier } from '@shavzak/scheduler';
 import { PLATOON_PALETTE } from './theme';
 
 const DAY_NAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
@@ -70,4 +70,11 @@ export const KIND_LABELS: Record<string, string> = { home: 'בבית', leave: '�
 export function nowMinute(): number {
   const d = new Date();
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()) / 60000;
+}
+
+/** " עד 15:00" / " מ-15:00" for a soldier holding only part of the shift. */
+export function partLabel(a: Assignment, shift: Shift): string {
+  const from = a.from !== undefined && a.from > shift.start ? ` מ-${clockOf(a.from)}` : '';
+  const to = a.to !== undefined && a.to < shift.end ? ` עד ${clockOf(a.to)}` : '';
+  return from + to;
 }

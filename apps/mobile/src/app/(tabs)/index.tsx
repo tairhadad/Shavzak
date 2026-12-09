@@ -16,7 +16,7 @@ import { periodKey } from '@/data/model';
 import { contextFor, getOrCreateSchedule, publish, runSolve, sortedTasks } from '@/data/ops';
 import { useData, useUpdate } from '@/data/store';
 import { confirm, notify } from '@/ui/confirm';
-import { dayLabel, fullName, platoonColor, rangeLabel, shortDayLabel, todayStr } from '@/ui/format';
+import { dayLabel, fullName, partLabel, platoonColor, rangeLabel, shortDayLabel, todayStr } from '@/ui/format';
 import { Badge, Button, Card, Chip, Empty, Muted, Row, Text } from '@/ui/kit';
 import { colors, space } from '@/ui/theme';
 
@@ -192,6 +192,7 @@ export default function BoardScreen() {
               {a.locked ? <Ionicons name="lock-closed" size={10} color={colors.muted} /> : null}
               <Text style={{ fontSize: 12, flexShrink: 1 }} numberOfLines={1}>
                 {s ? fullName(s) : '?'}
+                {partLabel(a, shift)}
                 {a.role === 'commander' ? ' (מ)' : a.role === 'driver' ? ' (נ)' : ''}
               </Text>
             </Row>

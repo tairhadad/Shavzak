@@ -39,6 +39,9 @@ export default function TaskForm() {
   const [sameCrew, setSameCrew] = useState(t?.sameCrewAllDay ?? false);
   const [organic, setOrganic] = useState(!t?.mixedPlatoons);
   const [weight, setWeight] = useState(str(t?.difficultyWeight ?? 1));
+  const [light, setLight] = useState(t?.light ?? false);
+  const [noDailyLimit, setNoDailyLimit] = useState(t?.noDailyLimit ?? false);
+  const [splittable, setSplittable] = useState(t?.splittable ?? false);
   const [disabled, setDisabled] = useState(t?.disabled ?? false);
   const [tried, setTried] = useState(false);
 
@@ -85,6 +88,9 @@ export default function TaskForm() {
       sameCrewAllDay: sameCrew || undefined,
       mixedPlatoons: organic ? undefined : true,
       difficultyWeight: num(weight),
+      light: light || undefined,
+      noDailyLimit: noDailyLimit || undefined,
+      splittable: splittable || undefined,
       order: t?.order ?? 0,
       disabled: disabled || undefined,
     };
@@ -164,6 +170,9 @@ export default function TaskForm() {
         error={e('rest')}
       />
       <Field label="משקל קושי (1 = רגיל, 1.5 = קשה)" value={weight} onChangeText={setWeight} keyboardType="numeric" error={e('weight')} />
+      <SwitchRow label="משימה קלה" value={light} onChange={setLight} hint="בין שתי משימות קלות אין מנוחה מינימלית (אילוץ מנוחה אישי של חייל עדיין נשמר)" />
+      <SwitchRow label="לא נספרת בשעות היומיות" value={noDailyLimit} onChange={setNoDailyLimit} hint="השעות שלה לא נספרות במגבלת השעות ביום, בלי הערה ובלי פיצוי למחרת" />
+      <SwitchRow label="מותר לפצל משמרת" value={splittable} onChange={setSplittable} hint="אם אין מי שיחזיק את כל המשמרת, היא מתחלקת בין שני חיילים עם החלפה באמצע" />
 
       <Title>תצוגה</Title>
       <SwitchRow label="להציג בשבצ״ק המודפס" value={showInPrint} onChange={setShow} />

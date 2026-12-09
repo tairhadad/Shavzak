@@ -6,7 +6,7 @@ import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { contextFor, manualAssign, setNote, swap, toggleLock, unassign } from '@/data/ops';
 import { useData, useUpdate } from '@/data/store';
 import { confirm } from '@/ui/confirm';
-import { dayLabel, fullName, hoursLabel, LEVEL_LABELS, platoonColor, rangeLabel } from '@/ui/format';
+import { dayLabel, fullName, hoursLabel, partLabel, LEVEL_LABELS, platoonColor, rangeLabel } from '@/ui/format';
 import { Badge, Button, Muted, Row, Text, Title } from '@/ui/kit';
 import { colors, radius, space } from '@/ui/theme';
 
@@ -108,7 +108,10 @@ export default function CellScreen() {
               <Row style={{ justifyContent: 'space-between' }}>
                 <Row gap={6}>
                   <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: s ? platoonColor(data.platoons, s.platoonId) : colors.disabled }} />
-                  <Text>{s ? fullName(s) : '?'}</Text>
+                  <Text>
+                    {s ? fullName(s) : '?'}
+                    {partLabel(a, sh)}
+                  </Text>
                   {a.role !== 'soldier' ? <Badge label={a.role === 'commander' ? 'מפקד' : 'נהג'} tone="primary" /> : null}
                 </Row>
                 <Pressable accessibilityRole="button" accessibilityLabel={a.locked ? 'שחרור נעילה' : 'נעילה'} onPress={() => update((d) => toggleLock(d, record.key, a.id))} style={{ padding: 4 }}>

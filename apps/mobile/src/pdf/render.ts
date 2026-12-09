@@ -3,7 +3,7 @@
  * Pure: no React Native imports, so it can be unit/snapshot tested and reused for preview.
  */
 import { at, clockOf, type Assignment, type Minute, type Platoon, type ScheduleNote, type Settings, type Shift, type Soldier, type Task } from '@shavzak/scheduler';
-import { dayLabel, fullName, platoonColor } from '@/ui/format';
+import { dayLabel, fullName, partLabel, platoonColor } from '@/ui/format';
 
 export interface PrintData {
   platoons: Platoon[];
@@ -166,7 +166,7 @@ function shiftCell(
   const header = running ? `מ ${clockOf(printedAt)}` : `${clockOf(shift.start)}-${clockOf(shift.end)}`;
   if (ended || !list.length) return { kind: 'shift', span, shift, header, lines: [{ text: '--' }] };
 
-  const sorted = [...list].sort((a, b) => roleRank(a) - roleRank(b));
+  const sorted = [...list].sort((a, b) => roleRank(a) - roleRank(b) || (a.from ?? shift.start) - (b.from ?? shift.start));
   const notes = [...new Set(sorted.filter((a) => a.note).map((a) => a.note!))];
   const lines: Line[] = notes.map((text) => ({ text, bg: NOTE_BG, note: true }));
   for (const a of sorted) {
@@ -174,7 +174,8 @@ function shiftCell(
     const s = soldiers.get(a.soldierId);
     if (!s) continue;
     const p = platoons.get(s.platoonId);
-    lines.push({ text: p ? `${fullName(s)} ${p.name}` : fullName(s), bg: platoonColor(allPlatoons, s.platoonId) });
+    const name = p ? `${fullName(s)} ${p.name}` : fullName(s);
+    lines.push({ text: name + partLabel(a, shift), bg: platoonColor(allPlatoons, s.platoonId) });
   }
   const bgs = new Set(lines.map((l) => l.bg));
   // one colour for the whole cell when every line shares it, like the sample

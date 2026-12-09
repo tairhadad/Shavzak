@@ -20,7 +20,7 @@ import {
 } from './rules';
 import { withDefaults } from './settings';
 import { generateShifts } from './shifts';
-import { addDays, dateOf, formatRange, overlaps } from './time';
+import { addDays, clockOf, dateOf, formatRange, overlaps } from './time';
 import type {
   Assignment,
   Constraint,
@@ -71,6 +71,10 @@ interface Item {
   day: string;
   taskId: string;
   shiftCount: number;
+  /** light task: no minimum rest to another light task */
+  light: boolean;
+  /** counts toward the daily limit */
+  counted: boolean;
 }
 
 interface Stats {
@@ -147,6 +151,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       day: shift.day,
       taskId: task.id,
       shiftCount: 1,
+      light: !!task.light,
+      counted: !task.noDailyLimit,
     });
     if (inPeriod) {
       lockedOut.push(a);
@@ -325,6 +331,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   // ---------- dynamic state ----------
   const memberUnits: Set<number>[] = soldiers.map(() => new Set());
   const unitRest = (u: Unit, si: number) => requiredRestAfter(u.task, settings, hardMinRest[si]);
+  /** Rest needed between two shifts: none between two light tasks, beyond the soldier's own rest constraint. */
+  const restBetween = (si: number, rest: number, light: boolean, task: Task) => (light && task.light ? hardMinRest[si] : rest);
 
   const prevUnits: Set<number>[] = soldiers.map(() => new Set());
   for (const [shiftId, set] of prevByShift) {
@@ -384,6 +392,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       day: u.shifts[0].day,
       taskId: u.task.id,
       shiftCount: u.shifts.length,
+      light: !!u.task.light,
+      counted: !u.task.noDailyLimit,
     };
   }
 
@@ -394,17 +404,16 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   function fits(si: number, u: Unit, k: number): boolean {
     if (!elig[u.idx][si]) return false;
     if (k >= 0 && !platoonOk(si, u, k)) return false;
-    const restU = unitRest(u, si);
-    const check = (x: { from: number; to: number; restAfter: number; crewKey: string | null }) => {
+    const check = (x: { from: number; to: number; restAfter: number; crewKey: string | null; light: boolean }) => {
       if (x.crewKey && x.crewKey === u.crewKey) return !overlaps(x.from, x.to, u.start, u.end);
-      if (x.to <= u.start) return u.start - x.to >= x.restAfter;
-      if (u.end <= x.from) return x.from - u.end >= restU;
+      if (x.to <= u.start) return u.start - x.to >= restBetween(si, x.restAfter, x.light, u.task);
+      if (u.end <= x.from) return x.from - u.end >= restBetween(si, unitRest(u, si), x.light, u.task);
       return false;
     };
     for (const x of fixedItems[si]) if (!check(x)) return false;
     for (const ui of memberUnits[si]) {
       const o = units[ui];
-      if (!check({ from: o.start, to: o.end, restAfter: unitRest(o, si), crewKey: o.crewKey })) return false;
+      if (!check({ from: o.start, to: o.end, restAfter: unitRest(o, si), crewKey: o.crewKey, light: !!o.task.light })) return false;
     }
     for (const c of maxPerDayCons[si]) {
       if (!c.hard) continue;
@@ -446,7 +455,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   /** Hours per schedule day of the soldier's items. */
   function hoursPerDay(items: Item[]): Map<string, number> {
     const m = new Map<string, number>();
-    for (const x of items) m.set(x.day, (m.get(x.day) ?? 0) + (x.to - x.from) / 60);
+    for (const x of items) if (x.counted) m.set(x.day, (m.get(x.day) ?? 0) + (x.to - x.from) / 60);
     return m;
   }
   // slot 0 = the day before the period, then the period's days (a reused buffer: this runs on every move)
@@ -457,7 +466,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     if (dailyLimit <= 0) return 0;
     dayHours.fill(0);
     for (const x of items) {
-      const i = daySlot.get(x.day);
+      const i = x.counted ? daySlot.get(x.day) : undefined;
       if (i !== undefined) dayHours[i] += (x.to - x.from) / 60;
     }
     let carry = Math.max(0, dayHours[0] - dailyLimit);
@@ -966,8 +975,108 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   }
 
 
+  // ---------- splitting ----------
+  // A seat of a splittable task that nobody can hold for the whole shift is shared by two
+  // soldiers: one until a changeover time on the hour, the other from it to the end.
+  const MIN_PART = 120;
+  interface Split { u: Unit; k: number; cut: number; a: number; b: number }
+  const splits: Split[] = [];
+
+  function gapAround(si: number, from: number, to: number): number {
+    let g = Infinity;
+    for (const x of itemsOf(si)) {
+      if (x.to <= from) g = Math.min(g, from - x.to);
+      else if (x.from >= to) g = Math.min(g, x.from - to);
+    }
+    return g;
+  }
+  /** Can soldier `si` hold seat k of u during [from, to) only? */
+  function fitsPart(si: number, u: Unit, k: number, from: number, to: number): boolean {
+    const s = soldiers[si];
+    if (!canAuto[si] || inUnit(si, u) || !acceptsSeat(si, u, u.seats[k])) return false;
+    if (u.task.allowedPlatoons?.length && !u.task.allowedPlatoons.includes(s.platoonId)) return false;
+    if (!platoonOk(si, u, k)) return false;
+    if ((ctx.blocked.get(s.id) ?? []).some((b) => overlaps(b.from, b.to, from, to))) return false;
+    const part: Shift = { ...u.shifts[0], start: from, end: to };
+    const cons = ctx.constraints.get(s.id)!;
+    for (const c of cons.perShift) if (c.hard && shiftBreaksConstraint(c, part, settings)) return false;
+    for (const x of itemsOf(si)) {
+      if (x.to <= from) {
+        if (from - x.to < restBetween(si, x.restAfter, x.light, u.task)) return false;
+      } else if (to <= x.from) {
+        if (x.from - to < restBetween(si, unitRest(u, si), x.light, u.task)) return false;
+      } else return false;
+    }
+    for (const c of maxPerDayCons[si]) {
+      if (!c.hard || !inDateRange(c, part) || (c.taskIds?.length && !c.taskIds.includes(u.task.id))) continue;
+      let count = 1;
+      for (const x of itemsOf(si)) if (x.day === part.day && (!c.taskIds?.length || c.taskIds.includes(x.taskId))) count += x.shiftCount;
+      if (count > (c.value ?? Infinity)) return false;
+    }
+    for (const c of pairCons[si]) {
+      if (c.type !== 'pair_apart' || !c.hard || !inDateRange(c, part)) continue;
+      const pi = sIndex.get(pairPartner(c, s.id)!);
+      if (pi !== undefined && inUnit(pi, u)) return false;
+    }
+    return true;
+  }
+  /** The changeover with the most rest around it (up to the rest target), then the one nearest the middle. */
+  function bestSplit(u: Unit, k: number): Omit<Split, 'u' | 'k'> | null {
+    const sameP = organic[u.idx] && u.seats[k].kind !== 'driver';
+    const mid = (u.start + u.end) / 2;
+    let best: (Omit<Split, 'u' | 'k'> & { score: number }) | null = null;
+    for (let cut = u.start + MIN_PART; cut <= u.end - MIN_PART; cut += 60) {
+      const side = (from: number, to: number) =>
+        seatCandsAll(u, k)
+          .filter((si) => fitsPart(si, u, k, from, to))
+          .map((si) => ({ si, g: Math.min(gapAround(si, from, to), target) }))
+          .sort((x, y) => y.g - x.g || x.si - y.si);
+      const A = side(u.start, cut);
+      if (!A.length) continue;
+      const B = side(cut, u.end);
+      for (const a of A.slice(0, 5))
+        for (const b of B.slice(0, 5)) {
+          if (a.si === b.si || (sameP && platoonOf[a.si] !== platoonOf[b.si])) continue;
+          const score = Math.min(a.g, b.g) * 10 - Math.abs(cut - mid) / 60;
+          if (!best || score > best.score) best = { cut, a: a.si, b: b.si, score };
+        }
+    }
+    return best && { cut: best.cut, a: best.a, b: best.b };
+  }
+  function seatCandsAll(u: Unit, k: number): number[] {
+    const out: number[] = [];
+    for (let si = 0; si < N; si++) if (acceptsSeat(si, u, u.seats[k])) out.push(si);
+    return out;
+  }
+  function partItem(u: Unit, si: number, from: number, to: number): Item {
+    return { ...unitItem(u, si), from, to, crewKey: null, hours: weightedHours(u.task, from, to, settings), shiftCount: 1 };
+  }
+  for (const u of units) {
+    if (!u.task.splittable || u.shifts.length !== 1) continue;
+    for (let k = 0; k < u.seats.length; k++) {
+      if (u.occ[k] >= 0 || u.fixedSeat[k]) continue;
+      const s = bestSplit(u, k);
+      if (!s) continue;
+      splits.push({ u, k, ...s });
+      fixedItems[s.a].push(partItem(u, s.a, u.start, s.cut));
+      fixedItems[s.b].push(partItem(u, s.b, s.cut, u.end));
+      u.locked.add(s.a);
+      u.locked.add(s.b);
+      u.fixedSeat[k] = true;
+      unfilledCount--;
+      refresh(s.a);
+      refresh(s.b);
+    }
+  }
+
   // ---------- result ----------
   const assignments: Assignment[] = [...lockedOut];
+  for (const { u, k, cut, a, b } of splits) {
+    const sh = u.shifts[0];
+    const role = ROLE_OF[u.seats[k].kind];
+    assignments.push({ id: `${sh.id}#${soldiers[a].id}`, shiftId: sh.id, soldierId: soldiers[a].id, role, locked: false, from: sh.start, to: cut });
+    assignments.push({ id: `${sh.id}#${soldiers[b].id}`, shiftId: sh.id, soldierId: soldiers[b].id, role, locked: false, from: cut, to: sh.end });
+  }
   for (const u of units) {
     u.seats.forEach((seat, k) => {
       if (u.fixedSeat[k]) return;
@@ -1013,7 +1122,11 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
         if (overlaps(x.from, x.to, u.start, u.end)) {
           overlap = true;
           busyTasks.add(ctx.tasks.get(x.taskId)?.name ?? x.taskId);
-        } else if ((x.to <= u.start && u.start - x.to < x.restAfter) || (u.end <= x.from && x.from - u.end < unitRest(u, si))) restHit = true;
+        } else if (
+          (x.to <= u.start && u.start - x.to < restBetween(si, x.restAfter, x.light, u.task)) ||
+          (u.end <= x.from && x.from - u.end < restBetween(si, unitRest(u, si), x.light, u.task))
+        )
+          restHit = true;
       }
       if (overlap) busy++;
       else if (restHit) rest++;
@@ -1032,7 +1145,16 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   }
 
   const historyAssignments = input.assignments.filter((a) => !periodIds.has(a.shiftId));
-  const notes = [...platoonNotes(), ...overtimeNotes()];
+  const notes = [...splitNotes(), ...platoonNotes(), ...overtimeNotes()];
+
+  /** A shift nobody could hold whole, split between two soldiers. */
+  function splitNotes(): ScheduleNote[] {
+    const name = (si: number) => `${soldiers[si].firstName} ${soldiers[si].lastName}`;
+    return splits.map(({ u, cut, a, b }) => ({
+      day: u.shifts[0].day,
+      text: `${formatRange(u.start, u.end)}, ${u.task.name}: אין מי שיחזיק את כל המשמרת, ולכן ${name(a)} עד ${clockOf(cut)} ואז ${name(b)}`,
+    }));
+  }
 
   /** "מחלקה X לא יכלה לתפוס, ולכן Y": an organic task moved to another platoon because the one before could not hold it. */
   function platoonNotes(): ScheduleNote[] {

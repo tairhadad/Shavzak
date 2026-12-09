@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { publicationPeriod } from '../src/period';
+import { withDefaults } from '../src/settings';
+import { generateShifts } from '../src/shifts';
+import { solve } from '../src/solve';
+import type { Assignment, Constraint, Platoon, SolveInput, Task } from '../src/types';
+import { validate } from '../src/validate';
+import { data, soldier, task } from './helpers';
+
+const DAY = '2026-12-02';
+const settings = withDefaults();
+const period = publicationPeriod(DAY, settings);
+const FAST = { seed: 3, maxIterations: 20_000, timeLimitMs: 4000 };
+const P: Platoon = { id: 'pa', name: 'מ-1', countInAvailability: true };
+
+function input(partial: Partial<SolveInput>): SolveInput {
+  return { ...data({ platoons: [P] }), period, assignments: [], ...partial };
+}
+const cannot = (soldierId: string, from: string, to: string): Constraint => ({
+  id: `c-${soldierId}`,
+  soldierId,
+  type: 'cannot_time',
+  timeWindow: { from, to },
+  hard: true,
+  source: 'manual',
+});
+
+describe('light tasks — no minimum rest between two of them', () => {
+  const two = (light: boolean): Task[] => [
+    task({ id: 'a', name: 'א', shiftDurationMin: 240, firstShiftStart: '06:00', activeWindow: { from: '06:00', to: '10:00' }, light }),
+    task({ id: 'b', name: 'ב', shiftDurationMin: 240, firstShiftStart: '10:00', activeWindow: { from: '10:00', to: '14:00' }, light }),
+  ];
+
+  it('one soldier holds both back to back only when both are light', () => {
+    const soldiers = [soldier({ id: 'x', platoonId: 'pa' })];
+    expect(solve(input({ soldiers, tasks: two(false) }), FAST).unfilled).toHaveLength(1);
+    const r = solve(input({ soldiers, tasks: two(true) }), FAST);
+    expect(r.unfilled).toEqual([]);
+    expect(r.violations.filter((v) => v.code === 'REST_TOO_SHORT')).toEqual([]);
+  });
+
+  it("a light task after a normal one still needs the rest", () => {
+    const [a, b] = two(true);
+    const r = solve(input({ soldiers: [soldier({ id: 'x', platoonId: 'pa' })], tasks: [{ ...a, light: false }, b] }), FAST);
+    expect(r.unfilled).toHaveLength(1);
+  });
+});
+
+describe('tasks that do not count toward the daily hours', () => {
+  it('a 24-hour shift gets no overtime note', () => {
+    const t = task({ id: 'duty', name: 'ק מוצב', shiftDurationMin: 1440, noDailyLimit: true });
+    const r = solve(input({ soldiers: [soldier({ platoonId: 'pa' })], tasks: [t] }), FAST);
+    expect(r.unfilled).toEqual([]);
+    expect(r.notes).toEqual([]);
+    expect(r.score.overtime).toBe(0);
+  });
+});
+
+describe('splitting a shift nobody can hold whole', () => {
+  const duty = task({
+    id: 'duty',
+    name: 'תורן מפל״ג',
+    shiftDurationMin: 840,
+    firstShiftStart: '08:00',
+    activeWindow: { from: '08:00', to: '22:00' },
+    splittable: true,
+  });
+  const x = soldier({ id: 'x', firstName: 'אבי', lastName: 'כהן', platoonId: 'pa' });
+  const y = soldier({ id: 'y', firstName: 'בני', lastName: 'לוי', platoonId: 'pa' });
+  const constraints = [cannot('x', '15:00', '22:00'), cannot('y', '08:00', '15:00')];
+
+  it('splits the seat at the changeover, with a note, and the schedule is valid', () => {
+    const r = solve(input({ soldiers: [x, y], tasks: [duty], constraints }), FAST);
+    expect(r.unfilled).toEqual([]);
+    const parts = r.assignments.map((a) => [a.soldierId, a.from! - period.from, a.to! - period.from]);
+    // the period starts at 06:00: 08:00 = 120, 15:00 = 540, 22:00 = 960
+    expect(parts).toEqual([
+      ['x', 120, 540],
+      ['y', 540, 960],
+    ]);
+    expect(r.notes).toEqual([{ day: DAY, text: '02/12 08:00-22:00, תורן מפל״ג: אין מי שיחזיק את כל המשמרת, ולכן אבי כהן עד 15:00 ואז בני לוי' }]);
+    expect(r.violations.filter((v) => v.severity === 'error')).toEqual([]);
+  });
+
+  it('does not split when the task does not allow it, or when one soldier can hold it', () => {
+    expect(solve(input({ soldiers: [x, y], tasks: [{ ...duty, splittable: false }], constraints }), FAST).unfilled).toHaveLength(1);
+    const r = solve(input({ soldiers: [x, y], tasks: [duty], constraints: constraints.slice(0, 1) }), FAST);
+    expect(r.assignments.map((a) => [a.soldierId, a.from])).toEqual([['y', undefined]]);
+  });
+
+  it('validate counts the two halves as one soldier', () => {
+    const shifts = generateShifts([duty], period.from, period.to, settings);
+    const sh = shifts[0];
+    const mid = sh.start + 420;
+    const assignments: Assignment[] = [
+      { id: 'a', shiftId: sh.id, soldierId: 'x', role: 'soldier', locked: true, from: sh.start, to: mid },
+      { id: 'b', shiftId: sh.id, soldierId: 'y', role: 'soldier', locked: true, from: mid, to: sh.end },
+    ];
+    const v = validate(data({ platoons: [P], soldiers: [x, y], tasks: [duty] }), shifts, assignments);
+    expect(v.filter((e) => e.code === 'UNDERSTAFFED' || e.code === 'OVERSTAFFED')).toEqual([]);
+  });
+});

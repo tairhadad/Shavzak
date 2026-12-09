@@ -140,7 +140,8 @@ export function validate(data: SchedulingData, shifts: Shift[], assignments: Ass
       const between = list.some((x) => x !== list[i] && x !== next && x.from >= list[i].to && x.to <= next.from);
       if (between) continue;
       const gap = next.from - list[i].to;
-      const taskRest = requiredRestAfter(list[i].task, ctx.settings, 0);
+      // no minimum rest between two light tasks
+      const taskRest = list[i].task.light && next.task.light ? 0 : requiredRestAfter(list[i].task, ctx.settings, 0);
       const ids = [list[i].shift.id, next.shift.id];
       if (gap < taskRest)
         out.push(v('REST_TOO_SHORT', 'warning', `${name}: ${HOURS(gap)} שעות מנוחה בלבד בין ${list[i].task.name} ל${next.task.name} (נדרש ${HOURS(taskRest)})`, ids, [soldierId]));
