@@ -279,3 +279,15 @@ describe('guidelines: כרמל מוצב without rest, nights, leaving day', () =
     expect(r2.assignments.map((a) => a.soldierId)).toEqual(['x']);
   });
 });
+
+describe('a driver kept for driving', () => {
+  it('is not auto-assigned while reserved, and is once switched off', () => {
+    const t = task({ id: 'g', name: 'ש.ג.', shiftDurationMin: 240, firstShiftStart: '06:00', activeWindow: { from: '06:00', to: '10:00' } });
+    const d = soldier({ id: 'd', platoonId: 'pa', isDriver: true, reservedForDriving: true });
+    const r = solve(input({ soldiers: [d], tasks: [t] }), FAST);
+    expect(r.assignments).toEqual([]);
+    expect(r.unfilled.length).toBe(1);
+    const r2 = solve(input({ soldiers: [{ ...d, reservedForDriving: false }], tasks: [t] }), FAST);
+    expect(r2.assignments.map((a) => a.soldierId)).toEqual(['d']);
+  });
+});

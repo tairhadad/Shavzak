@@ -81,7 +81,7 @@ export default function SoldiersScreen() {
               <Text style={{ color: item.active ? colors.text : colors.faint }}>{fullName(item)}</Text>
               <Row gap={4}>
                 {item.commanderLevel > 0 ? <Badge label={LEVEL_LABELS[item.commanderLevel]} tone="primary" /> : null}
-                {item.isDriver ? <Badge label="נהג" tone="ok" /> : null}
+                {item.isDriver ? <Badge label={item.reservedForDriving ? "נהג (בנהיגה)" : "נהג"} tone={item.reservedForDriving ? "warn" : "ok"} /> : null}
                 {item.qualifications.map((q) => (
                   <Badge key={q} label={q} />
                 ))}

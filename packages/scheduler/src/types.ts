@@ -36,6 +36,8 @@ export interface Soldier {
   /** 0 = fighter, 1 = commander, 2 = officer */
   commanderLevel: CommanderLevel;
   isDriver: boolean;
+  /** busy with driving tasks: never auto-assigned (manual assignment only) until switched off */
+  reservedForDriving?: boolean;
   qualifications: string[];
   active: boolean;
   phone?: string;

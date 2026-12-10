@@ -183,7 +183,7 @@ export function isOrganic(task: Task): boolean {
 
 /** Can the solver auto-assign this soldier at all? */
 export function autoAssignable(s: Soldier, platoonAuto: Map<string, boolean>): boolean {
-  return s.active && (platoonAuto.get(s.platoonId) ?? true);
+  return s.active && !s.reservedForDriving && (platoonAuto.get(s.platoonId) ?? true);
 }
 
 /** Night work: at least 2 hours inside the night window, on a task that is not rest-like (כרמל מוצב, ק מוצב, light). */

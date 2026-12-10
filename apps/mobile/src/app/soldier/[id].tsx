@@ -21,6 +21,7 @@ export default function SoldierForm() {
   const [newPlatoon, setNewPlatoon] = useState('');
   const [level, setLevel] = useState<CommanderLevel>(existing?.commanderLevel ?? 0);
   const [isDriver, setDriver] = useState(existing?.isDriver ?? false);
+  const [reserved, setReserved] = useState(existing?.reservedForDriving ?? false);
   const [active, setActive] = useState(existing?.active ?? true);
   const [tags, setTags] = useState(existing?.qualifications.join(', ') ?? '');
   const [phone, setPhone] = useState(existing?.phone ?? '');
@@ -47,6 +48,7 @@ export default function SoldierForm() {
         platoonId: pid,
         commanderLevel: level,
         isDriver,
+        reservedForDriving: isDriver && reserved ? true : undefined,
         qualifications: tags.split(/[,،]/).map((t) => t.trim()).filter(Boolean),
         active,
         phone: phone.trim() || undefined,
@@ -85,6 +87,14 @@ export default function SoldierForm() {
         onChange={setLevel}
       />
       <SwitchRow label="נהג" value={isDriver} onChange={setDriver} />
+      {isDriver ? (
+        <SwitchRow
+          label="שמור לנהיגה"
+          value={reserved}
+          onChange={setReserved}
+          hint="כשהוא בנהיגה: השיבוץ האוטומטי לא ישבץ אותו לשום משימה. אפשר עדיין לשבץ אותו ידנית. מכבים כשהוא פנוי"
+        />
+      ) : null}
       <SwitchRow label="פעיל" value={active} onChange={setActive} hint="חייל לא פעיל לא משובץ ולא מופיע ברשימות" />
       <Field label="הכשרות (מופרדות בפסיק)" value={tags} onChangeText={setTags} placeholder="חובש, קשר" />
       <Field label="טלפון (לא חובה)" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
