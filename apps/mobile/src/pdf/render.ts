@@ -146,7 +146,10 @@ export function buildLayout(data: PrintData, day: string, opts: PrintOptions): D
       const to = Math.min(units, Math.round((Math.min(s.end, dayTo) - dayFrom) / unit));
       if (from < pos || to <= from) continue; // overlapping / outside the day
       if (from > pos) cells.push({ kind: 'gap', span: from - pos });
-      cells.push(shiftCell(s, to - from, byShift.get(s.id) ?? [], soldiers, platoons, data.platoons, opts.printedAt));
+      // only this day's part: 14:00-14:00 prints as 14:00-06:00 today and 06:00-14:00 tomorrow
+      const part: Shift = { ...s, start: Math.max(s.start, dayFrom), end: Math.min(s.end, dayTo) };
+      const holders = (byShift.get(s.id) ?? []).filter((x) => (x.from ?? s.start) < part.end && (x.to ?? s.end) > part.start);
+      cells.push(shiftCell(part, to - from, holders, soldiers, platoons, data.platoons, opts.printedAt));
       pos = to;
     }
     if (pos < units) cells.push({ kind: 'gap', span: units - pos });

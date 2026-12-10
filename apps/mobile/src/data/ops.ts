@@ -221,8 +221,12 @@ export function runSolve(data: AppData, period: Period, seed = 1): { data: AppDa
   const { shifts, carried } = periodShifts(data, period);
   const ids = new Set(shifts.map((s) => s.id));
   const kept = rec.assignments.filter((a) => ids.has(a.shiftId));
-  // the crew carried over from yesterday, unless this schedule already has someone on that shift
-  for (const a of carried) if (!kept.some((k) => k.shiftId === a.shiftId)) kept.push(a);
+  // the whole crew carried over from yesterday stays on (locked), also when an earlier run placed only some of them
+  for (const a of carried) {
+    const i = kept.findIndex((k) => k.shiftId === a.shiftId && k.soldierId === a.soldierId);
+    if (i < 0) kept.push(a);
+    else kept[i] = { ...kept[i], locked: true };
+  }
   const h = historyFor(data, period);
   const f = futureFor(data, period);
   const result = solve(

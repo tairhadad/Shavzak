@@ -201,3 +201,19 @@ describe.skipIf(!HAS_REAL_DATA)('real data', () => {
     expect(fontSizeFor({ units, blocks })).toBeGreaterThanOrEqual(9);
   });
 });
+
+describe('a shift running past the day start', () => {
+  it('prints 14:00-06:00 on its day and 06:00-14:00 on the next, with the same crew', () => {
+    const settings = withDefaults();
+    const rk = task('rk', 'כרמל רכוב', 0, { shiftDurationMin: 1440, firstShiftStart: '14:00' });
+    const from = at(DAY, settings.dayStart);
+    const shifts = generateShifts([rk], from, from + 1440, settings);
+    const data: PrintData = { platoons: P, soldiers: [soldier('a', 'יקיר', 'בלום')], tasks: [rk], settings, shifts, assignments: [assign(shifts[0], 'a')] };
+    const today = buildLayout(data, DAY, { days: [DAY] });
+    const next = buildLayout(data, '2026-12-03', { days: ['2026-12-03'] });
+    const shiftCells = (l: ReturnType<typeof buildLayout>) => l.blocks[0].cells.filter((c) => c.kind === 'shift') as Array<{ header: string; lines: { text: string }[] }>;
+    expect(shiftCells(today).map((c) => c.header)).toEqual(['14:00-06:00']);
+    expect(shiftCells(next).map((c) => c.header)).toEqual(['06:00-14:00']);
+    expect(shiftCells(next)[0].lines.map((x) => x.text)).toEqual(['יקיר בלום מ-1']);
+  });
+});

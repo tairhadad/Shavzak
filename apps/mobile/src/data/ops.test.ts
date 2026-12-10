@@ -274,17 +274,23 @@ describe("past schedule from a file", () => {
 
 describe("a 24h shift from 14:00 after a day read from a file", () => {
   it("the next schedule holds 06:00-14:00 with the same crew", () => {
-    const d0 = { ...base(), tasks: [task("rk", { shiftDurationMin: 1440, firstShiftStart: "14:00", requiredSoldiers: 2 })] };
+    const d0 = { ...base(), tasks: [task("rk", { shiftDurationMin: 1440, firstShiftStart: "14:00", requiredSoldiers: 2 })], soldiers: ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => soldier(id, { platoonId: id < "c" ? "p1" : "p2" })), platoons: [{ id: "p1", name: "מ-1", countInAvailability: true }, { id: "p2", name: "מ-2", countInAvailability: true }] };
     const thu = "2026-12-10";
     const sh = (from: string, to: number) => ({ id: "rk@" + from, taskId: "rk", start: at(thu, from), end: to, day: thu });
     const shifts = [sh("14:00", at(thu, "22:00")), sh("22:00", at("2026-12-11", "06:00"))];
     const assignments = shifts.flatMap((s) => ["a", "b"].map((id) => ({ id: s.id + "#" + id, shiftId: s.id, soldierId: id, role: "soldier" as const, locked: true })));
-    const d = applyHistoryDay(d0, { date: thu, shifts, assignments, unknownNames: [], unknownTasks: [], missing: 0, warnings: [] });
+    // Friday was opened (and solved) before Thursday was read from the file
+    const early = runSolve(d0, publicationPeriod("2026-12-11", d0.settings)).data;
+    const d = applyHistoryDay(early, { date: thu, shifts, assignments, unknownNames: [], unknownTasks: [], missing: 0, warnings: [] });
     const fri = publicationPeriod("2026-12-11", d.settings);
     const { data: out } = runSolve(d, fri);
     const rec = getOrCreateSchedule(out, fri);
     const carry = rec.shifts.find((s) => s.start === at("2026-12-11", "06:00"))!;
     expect(carry.end).toBe(at("2026-12-11", "14:00"));
-    expect(rec.assignments.filter((a) => a.shiftId === carry.id).map((a) => a.soldierId).sort()).toEqual(["a", "b"]);
+    // both carried as they were (locked), not re-picked by the solver
+    expect(rec.assignments.filter((a) => a.shiftId === carry.id && a.locked).map((a) => a.soldierId).sort()).toEqual(["a", "b"]);
+    // a second run keeps them
+    const again = getOrCreateSchedule(runSolve(out, fri).data, fri);
+    expect(again.assignments.filter((a) => a.shiftId === carry.id && a.locked).map((a) => a.soldierId).sort()).toEqual(["a", "b"]);
   });
 });

@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   addDays,
+  at,
   nextPublicationPeriod,
   periodsBetween,
   platoonTasksMessage,
@@ -86,7 +87,11 @@ export default function BoardScreen() {
     Share.share({ message: platoonTasksMessage(data, ctx.shifts, ctx.assignments, shownDay, platoonId) });
   };
 
-  const dayShifts = rec.shifts.filter((s) => s.day === shownDay);
+  // a shift running into the next day shows there too, each day with its own part (14:00-06:00, then 06:00-14:00)
+  const dayFrom = at(shownDay, data.settings.dayStart);
+  const dayTo = dayFrom + 24 * 60;
+  const dayShifts = rec.shifts.filter((s) => s.day === shownDay || (s.start < dayTo && s.end > dayFrom));
+  const partOf = (s: Shift): [number, number] => [Math.max(s.start, dayFrom), Math.min(s.end, dayTo)];
   const tasks = sortedTasks(data.tasks).filter((t) => dayShifts.some((s) => s.taskId === t.id));
 
   return (
@@ -181,7 +186,7 @@ export default function BoardScreen() {
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`משמרת ${rangeLabel(shift.start, shift.end)}`}
+        accessibilityLabel={`משמרת ${rangeLabel(...partOf(shift))}`}
         onPress={() => {
           if (!data.schedules[recKey]) update((d) => (d.schedules[recKey] ? d : { ...d, schedules: { ...d.schedules, [recKey]: rec } }));
           router.push({ pathname: '/cell', params: { key: recKey, shift: shift.id } });
@@ -197,7 +202,7 @@ export default function BoardScreen() {
           gap: 3,
         })}
       >
-        <Text style={{ fontSize: 12, color: colors.muted, textAlign: 'center' }}>{rangeLabel(shift.start, shift.end)}</Text>
+        <Text style={{ fontSize: 12, color: colors.muted, textAlign: 'center' }}>{rangeLabel(...partOf(shift))}</Text>
         {list.map((a) => {
           const s = data.soldiers.find((x) => x.id === a.soldierId);
           if (a.note) return <Text key={a.id} style={{ fontSize: 12, backgroundColor: colors.note, borderRadius: 4, paddingHorizontal: 4 }}>{a.note}</Text>;
