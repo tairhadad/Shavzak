@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { dateFromFileName, resolveHistory, toBase64 } from '../src/import/history';
+import { dateFromFileName, resolveHistory, resolveHistoryDays, toBase64 } from '../src/import/history';
 import { publicationPeriod } from '../src/period';
 import { withDefaults } from '../src/settings';
 import { solve } from '../src/solve';
@@ -43,6 +43,21 @@ describe('past schedule from a file', () => {
       [at('2026-12-03', '06:00'), at('2026-12-04', '06:00'), '2026-12-03'],
     ]);
     expect(r.day.assignments.every((a) => a.locked)).toBe(true);
+  });
+
+  it('reads a file with two days (Friday and Saturday side by side) as two days', () => {
+    const day = (date: string | null, name: string) => ({ date, tasks: [{ task: 'שג', shifts: [{ from: '06:00', to: '14:00', people: [{ name }] }] }] });
+    const r = resolveHistoryDays({ days: [day('2026-12-11', 'דניאל כץ'), day(null, 'רון לוי')] }, base, null);
+    if (!r.ok) throw new Error(r.error);
+    // the second day has no date in the file: the day after the first
+    expect(r.days.map((d) => d.date)).toEqual(['2026-12-11', '2026-12-12']);
+    expect(r.days.map((d) => d.shifts.map((s) => [s.start, s.day]))).toEqual([[[at('2026-12-11', '06:00'), '2026-12-11']], [[at('2026-12-12', '06:00'), '2026-12-12']]]);
+    expect(r.days.map((d) => d.assignments.length)).toEqual([1, 1]);
+    // the same day twice is refused
+    expect(resolveHistoryDays({ days: [day('2026-12-11', 'a'), day('2026-12-11', 'b')] }, base, null).ok).toBe(false);
+    // one day, as the reader used to answer
+    const one = resolveHistory(day('2026-12-11', 'דניאל כץ'), base, null);
+    expect(one.ok && one.day.date).toBe('2026-12-11');
   });
 
   it('uses the platoon to tell namesakes apart, gives commander roles, and reports what it cannot match', () => {

@@ -206,13 +206,15 @@ export interface ScheduleReadContext {
 export const SCHEDULE_READER_TOOL_NAME = 'record_schedule';
 
 export function scheduleReaderPrompt(ctx: ScheduleReadContext): string {
-  return `אתה קורא שבצ״ק (טבלת שיבוץ יומית של פלוגה) מתוך PDF או תמונה, ומחזיר אותו בדיוק כפי שהוא כתוב, דרך הכלי ${SCHEDULE_READER_TOOL_NAME}.
+  return `אתה קורא שבצ״ק (טבלת שיבוץ של פלוגה) מתוך PDF או תמונה, ומחזיר אותו בדיוק כפי שהוא כתוב, דרך הכלי ${SCHEDULE_READER_TOOL_NAME}.
 תמיד קרא לכלי הזה פעם אחת בדיוק, עם כל הטבלה, גם אם חלק ממנה לא קריא (את מה שלא קריא השמט). אל תענה בטקסט.
 
 מבנה הטבלה: כותרת עם יום ותאריך (למשל ״חמישי 03/12/2026״). כל משימה היא שורה; מעליה שורת שעות (למשל 06:00-14:00 או 22:00-02:00), ומתחת לכל שעה התא עם השמות של מי ששובץ.
 
+קובץ יכול להכיל כמה ימים, למשל שישי ושבת זה לצד זה (לרוחב, כל יום בחצי עם כותרת משלו) או זה מתחת לזה. כל כותרת עם תאריך פותחת יום נפרד: כל המשמרות שמתחת לכותרת שלו (או בעמודות שלו) שייכות אליו. החזר כל יום כפריט נפרד ב-days, לפי סדר התאריכים. אל תאחד שני ימים לאחד, ואל תכפיל משמרות של יום אחד ליום אחר.
+
 כללים:
-- תאריך: מהכותרת, בפורמט YYYY-MM-DD. אם אין כותרת עם תאריך, null.
+- תאריך: מהכותרת של אותו יום, בפורמט YYYY-MM-DD. אם אין כותרת עם תאריך, null.
 - כל תא שעות הוא משמרת נפרדת עם from ו-to כפי שכתובים. תא של יממה (06:00-06:00) הוא משמרת אחת. אם כתוב בתא ״מ 10:00״ או ״עד 18:00״, השתמש בשעה הזו.
 - כל שם בתא הוא חייל. סיומת המחלקה (״מ-9״, ״מ9-״, ״מ-1״) לא חלק מהשם: שים אותה ב-platoon בצורה ״מ-9״.
 - הערה בסוגריים ליד שם (למשל ״(נהג)״) נכנסת ל-note.
@@ -226,14 +228,7 @@ export function scheduleReaderPrompt(ctx: ScheduleReadContext): string {
 ${ctx.soldiers.map((s) => `${s.name} (${s.platoon})`).join('\n')}`;
 }
 
-export const SCHEDULE_READER_TOOL = {
-  name: SCHEDULE_READER_TOOL_NAME,
-  description: 'השבצ״ק שנקרא מהקובץ: תאריך, ולכל משימה המשמרות ומי שובץ בהן.',
-  input_schema: {
-    type: 'object',
-    properties: {
-      date: { type: ['string', 'null'], pattern: '^\d{4}-\d{2}-\d{2}$', description: 'התאריך מהכותרת, או null' },
-      tasks: {
+const DAY_TASKS = {
         type: 'array',
         items: {
           type: 'object',
@@ -265,9 +260,29 @@ export const SCHEDULE_READER_TOOL = {
           required: ['task', 'shifts'],
           additionalProperties: false,
         },
+} as const;
+
+export const SCHEDULE_READER_TOOL = {
+  name: SCHEDULE_READER_TOOL_NAME,
+  description: 'השבצ״ק שנקרא מהקובץ: לכל יום בקובץ תאריך, ולכל משימה המשמרות ומי שובץ בהן.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      days: {
+        type: 'array',
+        description: 'יום אחד לכל כותרת עם תאריך בקובץ (למשל שישי ושבת = שני ימים), לפי סדר התאריכים',
+        items: {
+          type: 'object',
+          properties: {
+            date: { type: ['string', 'null'], pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'התאריך מהכותרת של היום, או null' },
+            tasks: DAY_TASKS,
+          },
+          required: ['date', 'tasks'],
+          additionalProperties: false,
+        },
       },
     },
-    required: ['date', 'tasks'],
+    required: ['days'],
     additionalProperties: false,
   },
 } as const;

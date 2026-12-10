@@ -1,4 +1,4 @@
-import { dateFromFileName, resolveHistory, toBase64, type HistoryDay } from '@shavzak/scheduler';
+import { dateFromFileName, resolveHistoryDays, toBase64, type HistoryDay } from '@shavzak/scheduler';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { SCHEDULE_FILE_TYPES, mediaTypeOf, pickFiles, readPicked } from '@/data/files';
@@ -52,9 +52,15 @@ export function HistoryImportCard() {
             soldiers: d.soldiers.map((s) => ({ name: `${s.firstName} ${s.lastName}`, platoon: d.platoons.find((p) => p.id === s.platoonId)?.name ?? '' })),
           },
         );
-        const r = resolveHistory(raw, d, dateFromFileName(name));
+        const r = resolveHistoryDays(raw, d, dateFromFileName(name));
         if (!r.ok) set(key, { key, name, state: 'error', error: r.error });
-        else set(key, { key, name, state: 'ready', day: r.day, replaces: assignmentsOnDay(d, r.day.date) });
+        // a file with several days (Friday and Saturday side by side) becomes one item per day
+        else
+          setItems((xs) =>
+            xs.flatMap((x): Item[] =>
+              x.key === key ? r.days.map((day, j) => ({ key: `${key}-${j}`, name, state: 'ready', day, replaces: assignmentsOnDay(d, day.date) })) : [x],
+            ),
+          );
       } catch (e) {
         set(key, { key, name, state: 'error', error: e instanceof Error ? e.message : 'הקובץ לא נקרא.' });
       }

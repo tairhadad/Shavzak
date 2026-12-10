@@ -11,7 +11,7 @@ import { MIN_PER_DAY, addDays, at, parseClock } from '../time';
 import type { Assignment, DateStr, SchedulingData, Shift } from '../types';
 
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-export const readScheduleInput = z.object({
+const dayInput = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   tasks: z
     .array(
@@ -31,7 +31,10 @@ export const readScheduleInput = z.object({
     )
     .max(60),
 });
+/** One day (the reader's first version), or several days from one file (Friday and Saturday side by side). */
+export const readScheduleInput = z.union([z.object({ days: z.array(dayInput).min(1).max(7) }), dayInput]);
 export type ReadScheduleInput = z.infer<typeof readScheduleInput>;
+type DayInput = z.infer<typeof dayInput>;
 
 export interface HistoryDay {
   date: DateStr;
@@ -55,18 +58,39 @@ export function dateFromFileName(name: string): DateStr | null {
   return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-export function resolveHistory(
-  raw: unknown,
-  data: Pick<SchedulingData, 'soldiers' | 'tasks' | 'platoons' | 'settings'> & Partial<SchedulingData>,
-  fallbackDate: DateStr | null,
-): { ok: true; day: HistoryDay } | { ok: false; error: string } {
+type HistoryData = Pick<SchedulingData, 'soldiers' | 'tasks' | 'platoons' | 'settings'> & Partial<SchedulingData>;
+
+/** A file with one day (see resolveHistoryDays for files with several). */
+export function resolveHistory(raw: unknown, data: HistoryData, fallbackDate: DateStr | null): { ok: true; day: HistoryDay } | { ok: false; error: string } {
+  const r = resolveHistoryDays(raw, data, fallbackDate);
+  return r.ok ? { ok: true, day: r.days[0] } : r;
+}
+
+/**
+ * Every day in the file, in date order. A day without a date in the file takes the day after the
+ * one before it, or the date in the file name for the first.
+ */
+export function resolveHistoryDays(raw: unknown, data: HistoryData, fallbackDate: DateStr | null): { ok: true; days: HistoryDay[] } | { ok: false; error: string } {
   const parsed = readScheduleInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: 'התשובה מהעוזר לא בפורמט הצפוי. נסו שוב.' };
-  const input = parsed.data;
-  const date = input.date ?? fallbackDate;
-  if (!date) return { ok: false, error: 'לא נמצא תאריך בקובץ או בשם הקובץ.' };
-  const warnings: string[] = [];
-  if (input.date && fallbackDate && input.date !== fallbackDate) warnings.push(`בקובץ כתוב ${input.date} ובשם הקובץ ${fallbackDate}; נלקח התאריך מהקובץ.`);
+  const list = 'days' in parsed.data ? parsed.data.days : [parsed.data];
+  const days: HistoryDay[] = [];
+  let prev: DateStr | null = null;
+  for (const [i, input] of list.entries()) {
+    const fallback: DateStr | null = prev ? addDays(prev, 1) : fallbackDate;
+    const date: DateStr | null = input.date ?? fallback;
+    if (!date) return { ok: false, error: 'לא נמצא תאריך בקובץ או בשם הקובץ.' };
+    const warnings: string[] = [];
+    if (i === 0 && input.date && fallbackDate && input.date !== fallbackDate) warnings.push(`בקובץ כתוב ${input.date} ובשם הקובץ ${fallbackDate}; נלקח התאריך מהקובץ.`);
+    if (days.some((d) => d.date === date)) return { ok: false, error: `היום ${date} מופיע בקובץ פעמיים. נסו שוב.` };
+    days.push(resolveDay(input, data, date, warnings));
+    prev = date;
+  }
+  days.sort((a, b) => a.date.localeCompare(b.date));
+  return { ok: true, days };
+}
+
+function resolveDay(input: DayInput, data: HistoryData, date: DateStr, warnings: string[]): HistoryDay {
 
   const dayStart = parseClock(data.settings.dayStart);
   const shifts: Shift[] = [];
@@ -128,7 +152,7 @@ export function resolveHistory(
       }
     }
   }
-  return { ok: true, day: { date, shifts, assignments, unknownNames, unknownTasks, missing, warnings } };
+  return { date, shifts, assignments, unknownNames, unknownTasks, missing, warnings };
 }
 
 /** Standard base64 for the file sent to the AI (no Buffer/btoa needed, so it runs everywhere). */
