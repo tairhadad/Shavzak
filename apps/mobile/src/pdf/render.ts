@@ -119,7 +119,8 @@ export function buildLayout(data: PrintData, day: string, opts: PrintOptions): D
   const dayTo = dayFrom + 1440;
   const tasks = [...data.tasks].filter((t) => t.showInPrint).sort((a, b) => a.order - b.order);
   const taskIds = new Set(tasks.map((t) => t.id));
-  const shifts = data.shifts.filter((s) => s.day === day && taskIds.has(s.taskId));
+  // shifts that run into the day count too (כרמל רכוב 14:00-14:00 shows yesterday's crew until 14:00)
+  const shifts = dedupeShifts(data.shifts).filter((s) => s.start < dayTo && s.end > dayFrom && taskIds.has(s.taskId));
   const unit = gridUnit(dayFrom, shifts);
   const units = 1440 / unit;
 
@@ -184,6 +185,12 @@ function shiftCell(
     return { kind: 'shift', span, shift, header, lines: lines.map((l) => ({ ...l, bg: undefined })), bg };
   }
   return { kind: 'shift', span, shift, header, lines };
+}
+
+function dedupeShifts(list: Shift[]): Shift[] {
+  const m = new Map<string, Shift>();
+  for (const s of list) if (!m.has(s.id)) m.set(s.id, s);
+  return [...m.values()];
 }
 
 function roleRank(a: Assignment): number {

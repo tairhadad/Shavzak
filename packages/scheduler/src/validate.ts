@@ -72,7 +72,7 @@ export function validate(data: SchedulingData, shifts: Shift[], assignments: Ass
     if (!cov.ok) {
       for (const d of cov.missing) {
         if (d.kind === 'commander')
-          out.push(v('NO_COMMANDER', 'error', `${label}: חסר מפקד${minCommanderLevel(task) > 1 ? ' ברמה ' + minCommanderLevel(task) : ''}`, [shift.id], []));
+          out.push(v('NO_COMMANDER', 'error', `${label}: חסר ${(d.level ?? 1) > 1 ? 'מפקד קצין/סמל' : 'מפקד'}`, [shift.id], []));
         else if (d.kind === 'driver') out.push(v('NO_DRIVER', 'error', `${label}: אין נהג`, [shift.id], []));
         else out.push(v('NO_QUALIFICATION', 'error', `${label}: חסר ${d.tag}`, [shift.id], []));
       }

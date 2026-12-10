@@ -68,6 +68,14 @@ export interface Task {
   requiredCommanders: number;
   /** minimum level that counts as a commander for this task (default 1) */
   minCommanderLevel?: 1 | 2;
+  /** of requiredCommanders, how many must be קצין/סמל (level 2) */
+  seniorCommanders?: number;
+  /**
+   * Platoons that take the task in turn, one per schedule day, in this order (e.g. כרמל רכוב:
+   * מ-1 → מ-5 → מ-9). The turn continues from the platoon that held it last; a platoon without a
+   * full crew on base passes its turn to the next one.
+   */
+  platoonRotation?: string[];
   requiredDrivers: number;
   requiredQualifications?: QualificationRequirement[];
   /** minimal rest after a shift; default Settings.defaultMinRestMin */

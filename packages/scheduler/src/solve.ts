@@ -42,6 +42,8 @@ import { validate } from './validate';
 interface Seat {
   kind: SeatKind;
   tag?: string;
+  /** commander seat: minimum level */
+  level?: number;
 }
 
 interface Unit {
@@ -177,6 +179,50 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     g.push(s);
     groups.set(key, g);
   }
+  // ---------- platoon rotation (e.g. כרמל רכוב: מ-1 → מ-5 → מ-9, a platoon a day) ----------
+  interface Turn { expected: string; chosen: string | null }
+  const turns = new Map<string, Turn>(); // "taskId|day"
+  for (const task of input.tasks) {
+    const order = (task.platoonRotation ?? []).filter((p) => ctx.platoonNames.has(p));
+    if (!order.length) continue;
+    // who held it last, before this schedule: the platoon of most of the crew in its latest shift
+    let last: { day: string; platoon: string } | null = null;
+    let lastStart = -Infinity;
+    const crewOf = new Map<string, string[]>();
+    for (const a of input.assignments) {
+      if (periodIds.has(a.shiftId) || a.role === 'driver') continue;
+      const sh = ctx.shifts.get(a.shiftId);
+      const p = ctx.soldiers.get(a.soldierId)?.platoonId;
+      if (!sh || sh.taskId !== task.id || !p) continue;
+      crewOf.set(sh.id, [...(crewOf.get(sh.id) ?? []), p]);
+    }
+    for (const [id, ps] of crewOf) {
+      const sh = ctx.shifts.get(id)!;
+      if (sh.start <= lastStart) continue;
+      const count = new Map<string, number>();
+      for (const p of ps) count.set(p, (count.get(p) ?? 0) + 1);
+      const top = [...count].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0][0];
+      if (!order.includes(top)) continue;
+      lastStart = sh.start;
+      last = { day: sh.day, platoon: top };
+    }
+    for (const day of period.days) {
+      const g = periodShifts.filter((s) => s.taskId === task.id && s.day === day);
+      if (!g.length) continue;
+      const step = last ? Math.max(1, Math.round((Date.parse(day) - Date.parse(last.day)) / 86_400_000)) : 0;
+      const start = last ? (order.indexOf(last.platoon) + step) % order.length : 0;
+      const expected = order[start];
+      let chosen: string | null = null;
+      for (let i = 0; i < order.length && chosen === null; i++) {
+        const p = order[(start + i) % order.length];
+        if (crewPossible(task, g, p)) chosen = p;
+      }
+      turns.set(`${task.id}|${day}`, { expected, chosen });
+      last = { day, platoon: chosen ?? expected };
+    }
+  }
+  const turnOf = (task: Task, day: string) => turns.get(`${task.id}|${day}`);
+
   // A same-crew block is split into single shifts when it has locked/partial assignments, or
   // when no single crew can be on base for the whole block: then each shift gets its own crew.
   const splitCrew = new Set(options.splitCrewBlocks ?? []);
@@ -185,7 +231,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     let split = false;
     if (g.length > 1) {
       if (g.some((s) => lockedByShift.has(s.id))) split = true;
-      else if (splitCrew.has(key) || !crewPossible(ctx.tasks.get(g[0].taskId)!, g)) {
+      else if (splitCrew.has(key) || !crewPossible(ctx.tasks.get(g[0].taskId)!, g, turnOf(ctx.tasks.get(g[0].taskId)!, g[0].day)?.expected)) {
         split = true;
         crewSplits.push(g);
       }
@@ -194,34 +240,38 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   }
 
   /** Could one crew (of one platoon, if organic) be on base for the whole block? A quick count, not a proof. */
-  function crewPossible(task: Task, g: Shift[]): boolean {
+  function crewPossible(task: Task, g: Shift[], only?: string): boolean {
     const from = Math.min(...g.map((s) => s.start));
     const to = Math.max(...g.map((s) => s.end));
-    const per = new Map<string, { n: number; cmd: number }>();
+    const per = new Map<string, { n: number; cmd: number; senior: number }>();
     let drivers = 0;
     for (let si = 0; si < N; si++) {
       const s = soldiers[si];
       if (!canAuto[si]) continue;
       if (task.allowedPlatoons?.length && !task.allowedPlatoons.includes(s.platoonId)) continue;
+      if (only !== undefined && s.platoonId !== only && !s.isDriver) continue;
       if ((ctx.blocked.get(s.id) ?? []).some((b) => overlaps(b.from, b.to, from, to))) continue;
       if (ctx.constraints.get(s.id)!.perShift.some((c) => c.hard && g.some((sh) => shiftBreaksConstraint(c, sh, settings)))) continue;
       if (s.isDriver) drivers++;
       const key = isOrganic(task) ? s.platoonId : '';
-      const e = per.get(key) ?? { n: 0, cmd: 0 };
+      const e = per.get(key) ?? { n: 0, cmd: 0, senior: 0 };
       e.n++;
       if (s.commanderLevel >= minCommanderLevel(task)) e.cmd++;
+      if (s.commanderLevel >= 2) e.senior++;
       per.set(key, e);
     }
     if (drivers < task.requiredDrivers) return false;
     const need = task.requiredSoldiers - task.requiredDrivers;
-    return [...per.values()].some((e) => e.n >= need && e.cmd >= task.requiredCommanders);
+    const senior = Math.min(task.seniorCommanders ?? 0, task.requiredCommanders);
+    return [...per.values()].some((e) => e.n >= need && e.cmd >= task.requiredCommanders && e.senior >= senior);
   }
 
   function makeUnit(idx: number, shifts: Shift[]): Unit {
     shifts.sort((a, b) => a.start - b.start);
     const task = ctx.tasks.get(shifts[0].taskId)!;
     const seats: Seat[] = [];
-    for (let i = 0; i < task.requiredCommanders; i++) seats.push({ kind: 'commander' });
+    const senior = Math.min(task.seniorCommanders ?? 0, task.requiredCommanders);
+    for (let i = 0; i < task.requiredCommanders; i++) seats.push({ kind: 'commander', level: i < senior ? Math.max(2, minCommanderLevel(task)) : minCommanderLevel(task) });
     for (let i = 0; i < task.requiredDrivers; i++) seats.push({ kind: 'driver' });
     // a qualification with hours is needed when any shift of the unit starts inside them
     for (const q of task.requiredQualifications ?? []) {
@@ -277,7 +327,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     const s = soldiers[si];
     switch (seat.kind) {
       case 'commander':
-        return s.commanderLevel >= minCommanderLevel(unit.task);
+        return s.commanderLevel >= (seat.level ?? minCommanderLevel(unit.task));
       case 'driver':
         return s.isDriver;
       case 'qualification':
@@ -338,6 +388,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       let reason = 0;
       if (!canAuto[si] || u.locked.has(si)) reason = 1;
       else if (u.task.allowedPlatoons?.length && !u.task.allowedPlatoons.includes(s.platoonId)) reason = 3;
+      else if (!s.isDriver && turnPlatoon(u) !== undefined && s.platoonId !== turnPlatoon(u)) reason = 4;
       else if ((ctx.blocked.get(s.id) ?? []).some((b) => overlaps(b.from, b.to, u.start, u.end))) reason = 2;
       else {
         const cons = ctx.constraints.get(s.id)!;
@@ -358,6 +409,11 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
         preStatic[u.idx][si] = pre;
       }
     }
+  }
+  /** the platoon whose turn it is (rotation tasks only); the expected one if none can hold it */
+  function turnPlatoon(u: Unit): string | undefined {
+    const t = turnOf(u.task, u.shifts[0].day);
+    return t ? (t.chosen ?? t.expected) : undefined;
   }
   // candidates per unit per seat kind
   const seatCands: number[][][] = units.map((u) =>
@@ -1151,7 +1207,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
 
   function explainUnfilled(u: Unit, seat: Seat): string {
     const label = `${formatRange(u.start, u.end)}, ${u.task.name}`;
-    const what = seat.kind === 'commander' ? 'מפקד' : seat.kind === 'driver' ? 'נהג' : seat.kind === 'qualification' ? seat.tag! : 'חייל';
+    const what = seat.kind === 'commander' ? ((seat.level ?? 1) > 1 ? 'מפקד קצין/סמל' : 'מפקד') : seat.kind === 'driver' ? 'נהג' : seat.kind === 'qualification' ? seat.tag! : 'חייל';
     const plural = seat.kind === 'commander' ? 'מפקדים' : seat.kind === 'driver' ? 'נהגים' : seat.kind === 'qualification' ? `בעלי ${seat.tag}` : 'חיילים';
     let home = 0;
     let constraint = 0;
@@ -1164,8 +1220,9 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     const busyTasks = new Set<string>();
     for (let si = 0; si < N; si++) {
       if (!canAuto[si] || !acceptsSeat(si, u, seat)) continue;
-      total++;
       const reason = staticReason[u.idx][si];
+      if (reason === 4) continue; // not this platoon's turn
+      total++;
       if (reason === 1) continue;
       if (reason === 2) { home++; continue; }
       if (reason === 3) { constraint++; continue; }
@@ -1195,12 +1252,31 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     if (constraint) parts.push(`${constraint} חסומים באילוץ`);
     if (otherPlatoon) parts.push(`${otherPlatoon} פנויים ממחלקה אחרת (המשמרת אורגנית)`);
     if (other) parts.push(`${other} חסומים באילוץ יומי או זוגי`);
+    const turn = turnPlatoon(u);
+    if (turn !== undefined) {
+      const tn = ctx.platoonNames.get(turn) ?? turn;
+      if (total === 0) return `${label}: חסר ${what}. אין ${plural} ב${tn} (התור שלה)`;
+      return `${label}: חסר ${what}. מתוך ${total} ${plural} ב${tn} (התור שלה): ${parts.join(', ') || 'אין מועמד חוקי'}`;
+    }
     if (total === 0) return `${label}: חסר ${what}. אין ${plural} במחלקות שמשובצות אוטומטית`;
     return `${label}: חסר ${what}. מתוך ${total} ${plural}: ${parts.join(', ') || 'אין מועמד חוקי'}`;
   }
 
   const historyAssignments = input.assignments.filter((a) => !periodIds.has(a.shiftId));
-  const notes = [...crewNotes(), ...splitNotes(), ...platoonNotes(), ...overtimeNotes()];
+  const notes = [...turnNotes(), ...crewNotes(), ...splitNotes(), ...platoonNotes(), ...overtimeNotes()];
+
+  /** A rotation turn passed on: the platoon whose turn it was had no full crew on base. */
+  function turnNotes(): ScheduleNote[] {
+    const out: ScheduleNote[] = [];
+    for (const [key, t] of turns) {
+      const [taskId, day] = key.split('|');
+      const task = ctx.tasks.get(taskId)!;
+      const name = (p: string) => ctx.platoonNames.get(p) ?? p;
+      if (t.chosen === null) out.push({ day, text: `${task.name}: תורה של ${name(t.expected)}, ואף מחלקה בסבב לא יכולה להעלות צוות מלא` });
+      else if (t.chosen !== t.expected) out.push({ day, text: `${task.name}: תורה של ${name(t.expected)}, אבל אין לה צוות מלא פנוי, ולכן ${name(t.chosen)} עולה` });
+    }
+    return out;
+  }
 
   /** A same-crew task staffed shift by shift. */
   function crewNotes(): ScheduleNote[] {
@@ -1244,10 +1320,10 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     for (const [id, ps] of histByShift) {
       const sh = ctx.shifts.get(id);
       const task = sh && ctx.tasks.get(sh.taskId);
-      if (sh && task && isOrganic(task)) add(task.id, sh.start, majority(ps));
+      if (sh && task && isOrganic(task) && !task.platoonRotation?.length) add(task.id, sh.start, majority(ps));
     }
     for (const u of units) {
-      if (!organic[u.idx]) continue;
+      if (!organic[u.idx] || turnPlatoon(u) !== undefined) continue;
       const ps: string[] = [];
       u.seats.forEach((seat, k) => {
         if (seat.kind !== 'driver' && u.occ[k] >= 0) ps.push(platoonOf[u.occ[k]]);

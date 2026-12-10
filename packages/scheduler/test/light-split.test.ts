@@ -3,7 +3,7 @@ import { publicationPeriod } from '../src/period';
 import { withDefaults } from '../src/settings';
 import { generateShifts } from '../src/shifts';
 import { solve } from '../src/solve';
-import type { Assignment, Constraint, Platoon, SolveInput, Task } from '../src/types';
+import type { Assignment, Constraint, Platoon, SolveInput, SolveResult, Task } from '../src/types';
 import { validate } from '../src/validate';
 import { data, soldier, task } from './helpers';
 
@@ -182,5 +182,65 @@ describe('tasks that may be short ("חסר באישור") give way to the ones t
       expect(r.unfilled.map((u) => u.taskId)).toEqual([short.id]);
       expect(r.score.unfilled).toBe(1);
     }
+  });
+});
+
+describe('כרמל רכוב: a platoon a day in turn, with a קצין/סמל among its commanders', () => {
+  const PL = [
+    { id: 'p1', name: 'מ-1', countInAvailability: true },
+    { id: 'p5', name: 'מ-5', countInAvailability: true },
+    { id: 'p9', name: 'מ-9', countInAvailability: true },
+  ];
+  const carmel = task({
+    id: 'rk',
+    name: 'כרמל רכוב',
+    shiftDurationMin: 1440,
+    firstShiftStart: '14:00',
+    requiredSoldiers: 3,
+    requiredCommanders: 2,
+    seniorCommanders: 1,
+    platoonRotation: ['p1', 'p5', 'p9'],
+    noDailyLimit: true,
+  });
+  const crew = (p: string) => [
+    soldier({ id: `${p}-s`, platoonId: p, commanderLevel: 2 }),
+    soldier({ id: `${p}-c`, platoonId: p, commanderLevel: 1 }),
+    soldier({ id: `${p}-x`, platoonId: p }),
+  ];
+  const soldiers = PL.flatMap((p) => crew(p.id));
+  const base = (partial: Partial<SolveInput>): SolveInput => ({ ...data({ platoons: PL }), period, assignments: [], soldiers, tasks: [carmel], ...partial });
+  const platoonsOf = (r: SolveResult) => [...new Set(r.assignments.map((a) => soldiers.find((s) => s.id === a.soldierId)!.platoonId))];
+  const yesterday = (p: string) => {
+    const historyShifts = generateShifts([carmel], period.from - 1440, period.from, settings);
+    const assignments: Assignment[] = crew(p).map((s) => ({ id: `h#${s.id}`, shiftId: historyShifts[0].id, soldierId: s.id, role: 'soldier', locked: true }));
+    return { historyShifts, assignments };
+  };
+
+  it('the platoon after yesterday\'s holder takes it, with its קצין/סמל', () => {
+    const r = solve(base(yesterday('p1')), FAST);
+    expect(r.unfilled).toEqual([]);
+    expect(platoonsOf(r)).toEqual(['p5']);
+    expect(r.assignments.map((a) => a.soldierId)).toContain('p5-s');
+    expect(r.notes).toEqual([]);
+  });
+
+  it('wraps around: after מ-9 comes מ-1; with no history the first one starts', () => {
+    expect(platoonsOf(solve(base(yesterday('p9')), FAST))).toEqual(['p1']);
+    expect(platoonsOf(solve(base({}), FAST))).toEqual(['p1']);
+  });
+
+  it('a platoon without its קצין/סמל on base passes the turn, with a note', () => {
+    const from = period.from;
+    const availability = [{ id: 'h', soldierId: 'p5-s', kind: 'home' as const, from, to: from + 2880 }];
+    const r = solve(base({ ...yesterday('p1'), availability }), FAST);
+    expect(platoonsOf(r)).toEqual(['p9']);
+    expect(r.notes.map((n) => n.text)).toEqual(['כרמל רכוב: תורה של מ-5, אבל אין לה צוות מלא פנוי, ולכן מ-9 עולה']);
+  });
+
+  it('validate asks for the קצין/סמל', () => {
+    const shifts = generateShifts([carmel], period.from, period.to, settings);
+    const assignments: Assignment[] = crew('p1').slice(1).concat(soldier({ id: 'p1-y', platoonId: 'p1' })).map((s) => ({ id: s.id, shiftId: shifts[0].id, soldierId: s.id, role: 'soldier', locked: true }));
+    const v = validate({ ...data({ platoons: PL }), soldiers: [...soldiers, soldier({ id: 'p1-y', platoonId: 'p1' })], tasks: [carmel] }, shifts, assignments);
+    expect(v.filter((x) => x.code === 'NO_COMMANDER').map((x) => x.message)).toEqual(['כרמל רכוב 02/12 14:00-14:00: חסר מפקד קצין/סמל']);
   });
 });

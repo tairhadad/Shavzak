@@ -141,6 +141,8 @@ export function roleCoverage(task: Task, soldiers: Soldier[], start?: Minute): {
 export interface RoleDemand {
   kind: 'commander' | 'driver' | 'qualification';
   tag?: string;
+  /** commanders: minimum level */
+  level?: number;
   count: number;
   accepts: (s: Soldier) => boolean;
 }
@@ -163,8 +165,10 @@ export function qualificationsAt(task: Task, start?: Minute): QualificationRequi
 export function roleDemands(task: Task, start?: Minute): RoleDemand[] {
   const out: RoleDemand[] = [];
   const lvl = minCommanderLevel(task);
-  if (task.requiredCommanders > 0)
-    out.push({ kind: 'commander', count: task.requiredCommanders, accepts: (s) => s.commanderLevel >= lvl });
+  const senior = Math.min(task.seniorCommanders ?? 0, task.requiredCommanders);
+  if (senior > 0 && lvl < 2) out.push({ kind: 'commander', level: 2, count: senior, accepts: (s) => s.commanderLevel >= 2 });
+  const rest = lvl < 2 ? task.requiredCommanders - senior : task.requiredCommanders;
+  if (rest > 0) out.push({ kind: 'commander', level: lvl, count: rest, accepts: (s) => s.commanderLevel >= lvl });
   if (task.requiredDrivers > 0) out.push({ kind: 'driver', count: task.requiredDrivers, accepts: (s) => s.isDriver });
   for (const q of qualificationsAt(task, start)) {
     if (q.count > 0) out.push({ kind: 'qualification', tag: q.tag, count: q.count, accepts: (s) => s.qualifications.includes(q.tag) });

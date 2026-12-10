@@ -36,6 +36,8 @@ export default function TaskForm() {
   const [rest, setRest] = useState(t?.restAfterMin === undefined ? '' : str(t.restAfterMin / 60));
   const [showInPrint, setShow] = useState(t?.showInPrint ?? true);
   const [allowed, setAllowed] = useState<string[]>(t?.allowedPlatoons ?? []);
+  const [senior, setSenior] = useState(str(t?.seniorCommanders ?? 0));
+  const [rotation, setRotation] = useState<string[]>(t?.platoonRotation ?? []);
   const [sameCrew, setSameCrew] = useState(t?.sameCrewAllDay ?? false);
   const [organic, setOrganic] = useState(!t?.mixedPlatoons);
   const [weight, setWeight] = useState(str(t?.difficultyWeight ?? 1));
@@ -60,6 +62,7 @@ export default function TaskForm() {
     window: windowOn && (!isValidClock(winFrom) || !isValidClock(winTo)) ? 'שעות בפורמט HH:mm' : undefined,
     soldiers: !(Number.isInteger(nSoldiers) && nSoldiers >= 1) ? 'מספר שלם, לפחות 1' : undefined,
     commanders: !(Number.isInteger(nCmd) && nCmd >= 0) ? 'מספר שלם' : undefined,
+    senior: !(Number.isInteger(num(senior)) && num(senior) >= 0 && num(senior) <= nCmd) ? 'מספר שלם, עד מספר המפקדים' : undefined,
     drivers: !(Number.isInteger(nDrv) && nDrv >= 0) ? 'מספר שלם' : undefined,
     quals: parsedQuals === null ? 'פורמט: חובש:1, קשר:1 22:00-06:00 (השעות לא חובה)' : undefined,
     sum: nCmd + nDrv + qualCount > nSoldiers ? 'מפקדים + נהגים + הכשרות לא יכולים לעבור את מספר החיילים' : undefined,
@@ -83,6 +86,8 @@ export default function TaskForm() {
       requiredSoldiers: nSoldiers,
       requiredCommanders: nCmd,
       minCommanderLevel: nCmd > 0 && minLevel === 2 ? 2 : undefined,
+      seniorCommanders: nCmd > 0 && minLevel === 1 && num(senior) > 0 ? num(senior) : undefined,
+      platoonRotation: rotation.length ? rotation : undefined,
       requiredDrivers: nDrv,
       requiredQualifications: parsedQuals?.length ? parsedQuals : undefined,
       restAfterMin: rest.trim() ? Math.round(num(rest) * 60) : undefined,
@@ -157,6 +162,9 @@ export default function TaskForm() {
       {nCmd > 0 ? (
         <Choice<1 | 2> label="טיב מפקד" options={[{ value: 1, label: 'מפקד ומעלה' }, { value: 2, label: 'קצין/סמל' }]} value={minLevel} onChange={setMinLevel} />
       ) : null}
+      {nCmd > 1 && minLevel === 1 ? (
+        <Field label="מתוך המפקדים, כמה חייבים להיות קצין/סמל" value={senior} onChangeText={setSenior} keyboardType="numeric" error={e('senior')} />
+      ) : null}
       <Field label="נהגים" value={drivers} onChangeText={setDrivers} keyboardType="numeric" error={e('drivers')} />
       <Field label="הכשרות נדרשות" value={quals} onChangeText={setQuals} placeholder="חובש:1, קשר:1 22:00-06:00" error={e('quals') ?? e('sum')} />
       <Muted style={{ fontSize: 12, marginTop: -4 }}>עם שעות: רק משמרות שמתחילות בשעות האלה צריכות את ההכשרה (למשל חובש בלילה).</Muted>
@@ -166,6 +174,14 @@ export default function TaskForm() {
           <Chip key={p.id} label={p.name} selected={allowed.includes(p.id)} onPress={() => setAllowed((x) => toggle(x, p.id))} />
         ))}
       </Row>
+      <Text style={{ fontSize: 13, color: colors.muted, marginBottom: 4 }}>סבב מחלקות: כל יום מחלקה אחרת, לפי סדר הלחיצה (ריק = בלי סבב)</Text>
+      <Row style={{ flexWrap: 'wrap', marginBottom: 4 }} gap={6}>
+        {data.platoons.map((p) => {
+          const i = rotation.indexOf(p.id);
+          return <Chip key={p.id} label={i >= 0 ? `${i + 1}. ${p.name}` : p.name} selected={i >= 0} onPress={() => setRotation((x) => (x.includes(p.id) ? x.filter((y) => y !== p.id) : [...x, p.id]))} />;
+        })}
+      </Row>
+      <Muted style={{ fontSize: 12, marginBottom: space.md }}>כמו כרמל רכוב: הסבב ממשיך מהמחלקה שהחזיקה אחרונה. מחלקה בלי צוות מלא בבסיס מעבירה את התור לבאה, ונרשמת הערה.</Muted>
 
       <Title>מנוחה והוגנות</Title>
       <Field
