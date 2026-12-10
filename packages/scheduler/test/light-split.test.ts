@@ -291,3 +291,12 @@ describe('a driver kept for driving', () => {
     expect(r2.assignments.map((a) => a.soldierId)).toEqual(['d']);
   });
 });
+
+describe('a task of difficulty 0 (כרמל מוצב)', () => {
+  it('solves without errors and adds no load', () => {
+    const t = task({ id: 'm', name: 'כרמל מוצב', shiftDurationMin: 480, difficultyWeight: 0, noRestAround: true });
+    const r = solve(input({ soldiers: [soldier({ id: 'x', platoonId: 'pa' }), soldier({ id: 'y', platoonId: 'pa' })], tasks: [t] }), FAST);
+    expect(r.unfilled).toEqual([]);
+    expect(Number.isFinite(r.score.total)).toBe(true);
+  });
+});

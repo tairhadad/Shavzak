@@ -68,7 +68,7 @@ export default function TaskForm() {
     quals: parsedQuals === null ? 'פורמט: חובש:1, קשר:1 22:00-06:00 (השעות לא חובה)' : undefined,
     sum: nCmd + nDrv + qualCount > nSoldiers ? 'מפקדים + נהגים + הכשרות לא יכולים לעבור את מספר החיילים' : undefined,
     rest: rest.trim() && !(num(rest) >= 0) ? 'מספר שעות' : undefined,
-    weight: !(num(weight) > 0) ? 'מספר חיובי' : undefined,
+    weight: !(num(weight) >= 0) ? 'מספר, 0 ומעלה' : undefined,
   };
   const invalid = Object.values(errors).some(Boolean);
   const e = (k: string) => (tried ? errors[k] : undefined);
@@ -193,7 +193,7 @@ export default function TaskForm() {
         keyboardType="numeric"
         error={e('rest')}
       />
-      <Field label="משקל קושי (1 = רגיל, 1.5 = קשה)" value={weight} onChangeText={setWeight} keyboardType="numeric" error={e('weight')} />
+      <Field label="משקל קושי (0 = לא נספר, 1 = רגיל, 1.5 = קשה)" value={weight} onChangeText={setWeight} keyboardType="numeric" error={e('weight')} />
       <SwitchRow label="אפשר לחסר חייל באישור" value={canBeShort} onChange={setCanBeShort} hint="כמו כרמל רכוב או תורן מפל״ג: כשאין מספיק חיילים, משימות בלי הסימון (תאנה, סיור, עמדות) מתמלאות קודם" />
       <SwitchRow label="משימה קלה" value={light} onChange={setLight} hint="בין שתי משימות קלות אין מנוחה מינימלית (אילוץ מנוחה אישי של חייל עדיין נשמר)" />
       <SwitchRow label="בלי מנוחה לפני ואחרי" value={noRestAround} onChange={setNoRestAround} hint="כמו כרמל מוצב: אפשר לעלות אליה מיד אחרי כל משימה, גם באמצע מנוחה, ולרדת ממנה ישר למשימה. השעות בה נחשבות מנוחה" />
