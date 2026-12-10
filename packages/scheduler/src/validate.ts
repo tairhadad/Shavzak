@@ -141,7 +141,7 @@ export function validate(data: SchedulingData, shifts: Shift[], assignments: Ass
       if (!inScope(list[i].shift) && !inScope(next.shift)) continue;
       if (sameCrewBlock(list[i], next)) continue;
       // the same task straight on (a shift carried over into the next day) is one stint
-      if (next.from === list[i].to && next.task.id === list[i].task.id) continue;
+      if (next.from === list[i].to && next.task.id === list[i].task.id && next.shift.carryOver) continue;
       // only consecutive items: skip if something lies between them
       const between = list.some((x) => x !== list[i] && x !== next && same(x) && x.from >= list[i].to && x.to <= next.from);
       if (between) continue;
