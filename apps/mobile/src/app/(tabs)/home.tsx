@@ -1,12 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { at, morningReport, type Availability } from '@shavzak/scheduler';
+import { at, clockOf, morningReport, type Availability } from '@shavzak/scheduler';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Share, View } from 'react-native';
 import { removeAvailability } from '@/data/ops';
 import { useData, useUpdate } from '@/data/store';
 import { confirm } from '@/ui/confirm';
-import { daysFrom, fullName, instantLabel, KIND_LABELS, platoonColor, shortDayLabel, todayStr } from '@/ui/format';
+import { daysFrom, fullName, instantLabel, KIND_LABELS, nowMinute, platoonColor, shortDayLabel, todayStr } from '@/ui/format';
 import { Badge, Button, Chip, Empty, Muted, Row, Text } from '@/ui/kit';
 import { colors, space } from '@/ui/theme';
 
@@ -21,13 +21,32 @@ export default function HomeScreen() {
 
   const from = at(day, data.settings.dayStart);
   const to = from + 24 * 60;
+  // today: who is away right now (someone back at 11:00 is on base from 11:00); other days: away any time that day
+  const now = nowMinute();
+  const tick = Math.floor(now / 5);
+  const isToday = now >= from && now < to;
   const awayBySoldier = useMemo(() => {
     const m = new Map<string, Availability[]>();
     for (const a of data.availability) {
-      if (a.from < to && a.to > from) m.set(a.soldierId, [...(m.get(a.soldierId) ?? []), a]);
+      const away = isToday ? a.from <= now && a.to > now : a.from < to && a.to > from;
+      if (away) m.set(a.soldierId, [...(m.get(a.soldierId) ?? []), a]);
     }
     return m;
-  }, [data.availability, from, to]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.availability, from, to, isToday, tick]);
+  /** today only: back on base since the morning, and leaving later today */
+  const { returned, leaving } = useMemo(() => {
+    const returned = new Map<string, number>();
+    const leaving = new Map<string, number>();
+    if (isToday) {
+      for (const a of data.availability) {
+        if (a.to > from && a.to <= now) returned.set(a.soldierId, Math.max(returned.get(a.soldierId) ?? 0, a.to));
+        if (a.from > now && a.from < to) leaving.set(a.soldierId, Math.min(leaving.get(a.soldierId) ?? Infinity, a.from));
+      }
+    }
+    return { returned, leaving };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.availability, from, to, isToday, tick]);
 
   if (!data.soldiers.length) {
     return (
@@ -58,7 +77,9 @@ export default function HomeScreen() {
         </ScrollView>
         <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <Muted style={{ flex: 1 }}>
-            {awayCount} מתוך {active.length} לא בבסיס ב{shortDayLabel(day)} (מ-{data.settings.dayStart})
+            {isToday
+              ? `${awayCount} מתוך ${active.length} לא בבסיס עכשיו`
+              : `${awayCount} מתוך ${active.length} לא בבסיס ב${shortDayLabel(day)} (מ-${data.settings.dayStart})`}
           </Muted>
           <Button
             title="דוח בוקר"
@@ -66,6 +87,11 @@ export default function HomeScreen() {
             onPress={() => Share.share({ message: morningReport(data, day, platoon === 'all' ? undefined : platoon) })}
           />
         </Row>
+        {active.some((s) => returned.has(s.id) && !awayBySoldier.has(s.id)) ? (
+          <Text style={{ color: colors.ok }}>
+            חזרו היום: {active.filter((s) => returned.has(s.id) && !awayBySoldier.has(s.id)).map(fullName).join(', ')}
+          </Text>
+        ) : null}
       </View>
 
       <ScrollView contentContainerStyle={{ padding: space.md, paddingBottom: 100 }}>
@@ -102,9 +128,12 @@ export default function HomeScreen() {
                         <Row gap={4}>
                           {away.length ? (
                             <Badge label={`${KIND_LABELS[away[0].kind]} עד ${instantLabel(Math.max(...away.map((a) => a.to)))}`} tone="warn" />
+                          ) : returned.has(s.id) ? (
+                            <Badge label={`חזר היום ${clockOf(returned.get(s.id)!)}`} tone="ok" />
                           ) : (
                             <Badge label="בבסיס" tone="ok" />
                           )}
+                          {!away.length && leaving.has(s.id) ? <Badge label={`יוצא ${clockOf(leaving.get(s.id)!)}`} tone="warn" /> : null}
                           <Ionicons name={open === s.id ? 'chevron-up' : 'chevron-down'} size={16} color={colors.muted} />
                         </Row>
                       </Pressable>

@@ -23,6 +23,8 @@ export interface PrintOptions {
   printedAt?: Minute;
   /** show only soldiers of this platoon (blocks without them are dropped) */
   platoonId?: string;
+  /** add the day's notes under the table (off by default: only the table) */
+  withNotes?: boolean;
   /** @font-face rules for the embedded Hebrew font (see font.ts) */
   fontCss?: string;
 }
@@ -93,7 +95,7 @@ function renderDay(data: PrintData, day: string, opts: PrintOptions): string {
   const body = layout.blocks.length
     ? layout.blocks.map((b) => renderBlock(b, layout.units)).join('\n')
     : '<div class="empty">אין שיבוצים ליום זה</div>';
-  const notes = (data.notes ?? []).filter((n) => n.day === day);
+  const notes = opts.withNotes ? (data.notes ?? []).filter((n) => n.day === day) : [];
   const notesHtml = notes.length ? `
 <div class="notes"><b>הערות</b>${notes.map((n) => `<div>${esc(n.text)}</div>`).join('')}</div>` : '';
   return `<section class="page" style="font-size:${font}pt">

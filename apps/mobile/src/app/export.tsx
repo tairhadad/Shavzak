@@ -30,6 +30,7 @@ export default function ExportScreen() {
   const [to, setTo] = useState((key && data.schedules[key]?.period.days.at(-1)) || first);
   const [platoonId, setPlatoonId] = useState<string | undefined>();
   const [markTime, setMarkTime] = useState(true);
+  const [withNotes, setWithNotes] = useState(false);
   const [fontCss, setFontCss] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -51,9 +52,9 @@ export default function ExportScreen() {
       assignments: records.flatMap((r) => r.assignments),
       notes: records.flatMap((r) => r.notes ?? []),
     };
-    return renderShavzakHtml(input, { days: selected, platoonId, printedAt: markTime ? nowMinute() : undefined, fontCss });
+    return renderShavzakHtml(input, { days: selected, platoonId, printedAt: markTime ? nowMinute() : undefined, withNotes, fontCss });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected.join(','), platoonId, markTime, fontCss, data, records]);
+  }, [selected.join(','), platoonId, markTime, withNotes, fontCss, data, records]);
 
   if (!days.length) return <Muted style={{ padding: space.lg }}>אין עדיין שבצ״ק עם שיבוצים לייצוא.</Muted>;
 
@@ -110,6 +111,7 @@ export default function ExportScreen() {
       </View>
 
       <SwitchRow label="לסמן לפי השעה עכשיו" hint="משמרת שהסתיימה תוצג כ־״--״ ומשמרת שכבר התחילה כ־״מ HH:mm״" value={markTime} onChange={setMarkTime} />
+      <SwitchRow label="לכלול הערות" hint="בלי זה יוצאת רק הטבלה. עם זה, ההערות של המערכת על היום מתווספות מתחת לטבלה" value={withNotes} onChange={setWithNotes} />
 
       {drafts.length ? <Text style={{ color: colors.warn }}>שימו לב: השבצ״ק של {drafts.map((r) => r.period.days.map(shortDayLabel).join(' + ')).join(', ')} עדיין לא פורסם.</Text> : null}
       <Muted>{selected.length === 1 ? 'עמוד אחד' : `${selected.length} עמודים`} (עמוד לכל יום)</Muted>

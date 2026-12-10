@@ -76,7 +76,9 @@ describe('renderShavzakHtml', () => {
       { day: DAY, text: 'ישראל ישראלי: 12 שעות' },
       { day: '2026-12-03', text: 'של מחר' },
     ];
-    const html = renderShavzakHtml({ ...fixture(), notes }, { days: [DAY] });
+    // only the table unless asked
+    expect(renderShavzakHtml({ ...fixture(), notes }, { days: [DAY] })).not.toContain('class="notes"');
+    const html = renderShavzakHtml({ ...fixture(), notes }, { days: [DAY], withNotes: true });
     expect(html).toContain('<div class="notes"><b>הערות</b><div>ישראל ישראלי: 12 שעות</div></div>');
     expect(html).not.toContain('של מחר');
     expect(renderShavzakHtml(fixture(), { days: [DAY] })).not.toContain('class="notes"');
