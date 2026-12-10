@@ -12,7 +12,7 @@ export interface BlockedInterval {
   returnBuffer: boolean;
 }
 
-function isLeaveKind(a: Availability): boolean {
+export function isLeaveKind(a: Availability): boolean {
   return a.kind === 'home' || a.kind === 'leave';
 }
 
@@ -184,6 +184,13 @@ export function isOrganic(task: Task): boolean {
 /** Can the solver auto-assign this soldier at all? */
 export function autoAssignable(s: Soldier, platoonAuto: Map<string, boolean>): boolean {
   return s.active && (platoonAuto.get(s.platoonId) ?? true);
+}
+
+/** Night work: at least 2 hours inside the night window, on a task that is not rest-like (כרמל מוצב, ק מוצב, light). */
+export function isNightWork(task: Task, from: Minute, to: Minute, settings: Settings): boolean {
+  if (task.noRestAround || task.concurrent || task.light) return false;
+  const night = windowOccurrences(settings.nightWindow, from, to).reduce((acc, [s, e]) => acc + Math.max(0, Math.min(e, to) - Math.max(s, from)), 0);
+  return night >= 120;
 }
 
 /** Weighted load of working [from, to) on `task`: difficulty × (night minutes × nightWeight + day minutes), in hours. */

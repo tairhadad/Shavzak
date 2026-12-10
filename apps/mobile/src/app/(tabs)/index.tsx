@@ -3,6 +3,7 @@ import {
   addDays,
   nextPublicationPeriod,
   periodsBetween,
+  platoonTasksMessage,
   validate,
   type Period,
   type ScheduleNote,
@@ -11,7 +12,7 @@ import {
 } from '@shavzak/scheduler';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, Share, View } from 'react-native';
 import { periodKey } from '@/data/model';
 import { contextFor, getOrCreateSchedule, publish, runSolve, sortedTasks } from '@/data/ops';
 import { useData, useUpdate } from '@/data/store';
@@ -80,6 +81,11 @@ export default function BoardScreen() {
     update((d) => publish(d.schedules[rec.key] ? d : { ...d, schedules: { ...d.schedules, [rec.key]: rec } }, rec.key));
   };
 
+  const sharePlatoon = (platoonId: string) => {
+    const ctx = contextFor(data, rec);
+    Share.share({ message: platoonTasksMessage(data, ctx.shifts, ctx.assignments, shownDay, platoonId) });
+  };
+
   const dayShifts = rec.shifts.filter((s) => s.day === shownDay);
   const tasks = sortedTasks(data.tasks).filter((t) => dayShifts.some((s) => s.taskId === t.id));
 
@@ -126,6 +132,14 @@ export default function BoardScreen() {
             style={{ flex: 1 }}
           />
         </Row>
+        {rec.assignments.length ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
+            <Muted style={{ fontSize: 12 }}>הודעת משימות:</Muted>
+            {data.platoons.map((p) => (
+              <Chip key={p.id} label={p.name} onPress={() => sharePlatoon(p.id)} />
+            ))}
+          </ScrollView>
+        ) : null}
         {showIssues ? <Issues violations={violations} unfilled={rec.unfilled} notes={rec.notes ?? []} /> : null}
         {period.days.length > 1 ? (
           <Row gap={6}>

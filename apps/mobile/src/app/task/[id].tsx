@@ -43,6 +43,7 @@ export default function TaskForm() {
   const [weight, setWeight] = useState(str(t?.difficultyWeight ?? 1));
   const [light, setLight] = useState(t?.light ?? false);
   const [noDailyLimit, setNoDailyLimit] = useState(t?.noDailyLimit ?? false);
+  const [noRestAround, setNoRestAround] = useState(t?.noRestAround ?? false);
   const [splittable, setSplittable] = useState(t?.splittable ?? false);
   const [concurrent, setConcurrent] = useState(t?.concurrent ?? false);
   const [outsidePost, setOutsidePost] = useState(t?.outsidePost ?? false);
@@ -98,6 +99,7 @@ export default function TaskForm() {
       difficultyWeight: num(weight),
       light: light || undefined,
       noDailyLimit: noDailyLimit || undefined,
+      noRestAround: noRestAround || undefined,
       splittable: splittable || undefined,
       concurrent: concurrent || undefined,
       outsidePost: outsidePost || undefined,
@@ -194,6 +196,7 @@ export default function TaskForm() {
       <Field label="משקל קושי (1 = רגיל, 1.5 = קשה)" value={weight} onChangeText={setWeight} keyboardType="numeric" error={e('weight')} />
       <SwitchRow label="אפשר לחסר חייל באישור" value={canBeShort} onChange={setCanBeShort} hint="כמו כרמל רכוב או תורן מפל״ג: כשאין מספיק חיילים, משימות בלי הסימון (תאנה, סיור, עמדות) מתמלאות קודם" />
       <SwitchRow label="משימה קלה" value={light} onChange={setLight} hint="בין שתי משימות קלות אין מנוחה מינימלית (אילוץ מנוחה אישי של חייל עדיין נשמר)" />
+      <SwitchRow label="בלי מנוחה לפני ואחרי" value={noRestAround} onChange={setNoRestAround} hint="כמו כרמל מוצב: אפשר לעלות אליה מיד אחרי כל משימה, גם באמצע מנוחה, ולרדת ממנה ישר למשימה. השעות בה נחשבות מנוחה" />
       <SwitchRow label="לא נספרת בשעות היומיות" value={noDailyLimit} onChange={setNoDailyLimit} hint="השעות שלה לא נספרות במגבלת השעות ביום, בלי הערה ובלי פיצוי למחרת" />
       <SwitchRow label="מותר לפצל משמרת" value={splittable} onChange={setSplittable} hint="אם אין מי שיחזיק את כל המשמרת, היא מתחלקת בין שני חיילים עם החלפה באמצע" />
       <SwitchRow label="אפשר במקביל למשימות אחרות" value={concurrent} onChange={setConcurrent} hint="כמו ק מוצב: מי שמחזיק אותה יכול באותו זמן להיות במשימה אחרת בתוך המוצב, בלי מנוחה ביניהן" />

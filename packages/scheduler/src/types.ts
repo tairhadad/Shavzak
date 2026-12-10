@@ -107,6 +107,11 @@ export interface Task {
    * tasks still can't overlap.
    */
   concurrent?: boolean;
+  /**
+   * No rest needed before or after it (כרמל מוצב: sleeping on call): a soldier may go up to it right
+   * after any task, even inside a long rest, and its hours count as rest for the rest balance.
+   */
+  noRestAround?: boolean;
   /** done outside the post (patrol, vehicle): can't be held together with a concurrent task */
   outsidePost?: boolean;
   /**
@@ -230,6 +235,8 @@ export interface ObjectiveWeights {
   overtime: number;
   /** per unfilled seat (keeps partial solutions as full as possible) */
   unfilled: number;
+  /** night balance: per unit of (recent nights + nights now)² − (recent nights)² */
+  nights: number;
 }
 
 export interface Period {

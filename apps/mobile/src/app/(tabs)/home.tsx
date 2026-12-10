@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { at, type Availability } from '@shavzak/scheduler';
+import { at, morningReport, type Availability } from '@shavzak/scheduler';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, Share, View } from 'react-native';
 import { removeAvailability } from '@/data/ops';
 import { useData, useUpdate } from '@/data/store';
 import { confirm } from '@/ui/confirm';
@@ -56,9 +56,16 @@ export default function HomeScreen() {
             <Chip key={p.id} label={p.name} selected={platoon === p.id} onPress={() => setPlatoon(p.id)} />
           ))}
         </ScrollView>
-        <Muted>
-          {awayCount} מתוך {active.length} לא בבסיס ב{shortDayLabel(day)} (מ-{data.settings.dayStart})
-        </Muted>
+        <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <Muted style={{ flex: 1 }}>
+            {awayCount} מתוך {active.length} לא בבסיס ב{shortDayLabel(day)} (מ-{data.settings.dayStart})
+          </Muted>
+          <Button
+            title="דוח בוקר"
+            kind="secondary"
+            onPress={() => Share.share({ message: morningReport(data, day, platoon === 'all' ? undefined : platoon) })}
+          />
+        </Row>
       </View>
 
       <ScrollView contentContainerStyle={{ padding: space.md, paddingBottom: 100 }}>

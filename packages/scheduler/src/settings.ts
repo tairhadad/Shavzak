@@ -9,6 +9,7 @@ export const DEFAULT_WEIGHTS: ObjectiveWeights = {
   continuity: 50,
   variety: 40,
   overtime: 100,
+  nights: 60,
   unfilled: 10_000_000,
 };
 

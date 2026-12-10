@@ -12,6 +12,8 @@ import {
   daysOnBase,
   heldAlongside,
   inDateRange,
+  isLeaveKind,
+  isNightWork,
   isOrganic,
   minCommanderLevel,
   requiredRestAfter,
@@ -21,7 +23,7 @@ import {
 } from './rules';
 import { withDefaults } from './settings';
 import { generateShifts } from './shifts';
-import { addDays, clockOf, dateOf, formatRange, overlaps } from './time';
+import { addDays, at, clockOf, dateOf, formatRange, overlaps } from './time';
 import type {
   Assignment,
   Constraint,
@@ -80,6 +82,10 @@ interface Item {
   counted: boolean;
   /** held alongside other tasks */
   concurrent: boolean;
+  /** no rest needed before or after it (כרמל מוצב) */
+  noRest: boolean;
+  /** night work (see isNightWork) */
+  night: boolean;
 }
 
 interface Stats {
@@ -92,6 +98,10 @@ interface Stats {
   changes: number;
   /** hours over the daily limit, the next day's limit lowered by the day before's extra hours */
   over: number;
+  /** night balance: (recent nights + nights now)² − (recent nights)² */
+  nights: number;
+  /** static preferences, in cost units (see prefStatic) */
+  pref: number;
 }
 
 /** How many past days count for task variety. */
@@ -159,6 +169,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       light: !!task.light,
       counted: !task.noDailyLimit,
       concurrent: !!task.concurrent,
+      noRest: !!task.noRestAround,
+      night: isNightWork(task, from, to, settings),
     });
     if (inPeriod) {
       lockedOut.push(a);
@@ -377,10 +389,78 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   const unitsOfShift = new Map<string, number>();
   for (const u of units) for (const s of u.shifts) unitsOfShift.set(s.id, u.idx);
 
+  // ---------- guideline preferences (soft, static per unit and soldier) ----------
+  const DAY_MIN = 1440;
+  const firstDayStart = at(period.days[0] ?? dateOf(period.from), settings.dayStart);
+  /** nights in the last days before this schedule, yesterday 1, the day before 0.5, ... */
+  const recentNights = soldiers.map((_, si) => {
+    let n = 0;
+    for (const x of fixedItems[si]) {
+      if (x.inPeriod || !x.night || x.to > firstDayStart) continue;
+      const ago = Math.ceil((firstDayStart - x.to) / DAY_MIN);
+      if (ago >= 1 && ago <= VARIETY_DAYS) n += 0.5 ** (ago - 1);
+    }
+    return n;
+  });
+  /** rotation tasks (כרמל רכוב) done in the last two weeks */
+  const rotationRecent = soldiers.map((_, si) => {
+    const m = new Map<string, number>();
+    for (const x of fixedItems[si]) {
+      if (x.inPeriod || x.to > firstDayStart || firstDayStart - x.to > 14 * DAY_MIN) continue;
+      if (!ctx.tasks.get(x.taskId)?.platoonRotation?.length) continue;
+      m.set(x.taskId, (m.get(x.taskId) ?? 0) + 1 / Math.max(1, x.shiftCount));
+    }
+    return m;
+  });
+  /** when each platoon goes up to a rotation task, including tomorrow's turn after this schedule */
+  const rotationStarts: Array<{ start: number; platoon: string }> = [];
+  for (const [key, t] of turns) {
+    const [taskId, day] = key.split('|');
+    const first = periodShifts.filter((s) => s.taskId === taskId && s.day === day).sort((a, b) => a.start - b.start)[0];
+    if (first) rotationStarts.push({ start: first.start, platoon: t.chosen ?? t.expected });
+  }
+  const lastDay = period.days[period.days.length - 1];
+  for (const task of input.tasks) {
+    const order = (task.platoonRotation ?? []).filter((p) => ctx.platoonNames.has(p));
+    const t = lastDay ? turnOf(task, lastDay) : undefined;
+    if (!order.length || !t) continue;
+    rotationStarts.push({ start: at(addDays(lastDay, 1), task.firstShiftStart), platoon: order[(order.indexOf(t.chosen ?? t.expected) + 1) % order.length] });
+  }
+  /** home leaves: departure and return */
+  const leaves = soldiers.map((s) =>
+    (ctx.blocked.get(s.id) ?? []).filter((b) => !b.returnBuffer && isLeaveKind(b.availability)).map((b) => ({ dep: b.availability.from, ret: b.availability.to })),
+  );
+
+  /** The guidelines' soft preferences for soldier si in unit u, in cost units (negative = preferred). */
+  function preferenceOf(u: Unit, si: number): number {
+    const s = soldiers[si];
+    let p = 0;
+    const hard = !u.task.noRestAround && !u.task.concurrent && !u.task.light;
+    // before כרמל רכוב: no hard night for whoever goes up the next day
+    if (hard && !s.isDriver && u.shifts.some((sh) => isNightWork(u.task, sh.start, sh.end, settings))) {
+      if (rotationStarts.some((r) => r.platoon === s.platoonId && r.start >= u.end && r.start - u.end < 16 * 60)) p += W.preLeaveRest / 2;
+    }
+    // כרמל רכוב: whoever did the fewest lately
+    if (u.task.platoonRotation?.length) p += W.variety * (rotationRecent[si].get(u.task.id) ?? 0);
+    for (const { dep, ret } of leaves[si]) {
+      // back from home: rested, use them straight away
+      if (u.start >= ret && u.start - ret < DAY_MIN) p -= W.variety;
+      if (!hard || u.end > dep || dep - u.end >= 2 * DAY_MIN) continue;
+      // the day of leaving: rather no task in the morning before departure
+      const morning = at(dateOf(dep), settings.dayStart);
+      if (morning < dep && overlaps(u.start, u.end, morning, dep)) p += W.preLeaveRest / 4;
+      // the days before leaving: load the leavers (the night before is handled by preLeaveRest)
+      else p -= W.variety / 2;
+    }
+    return p;
+  }
+
   // ---------- static eligibility and static costs ----------
   const elig: Uint8Array[] = units.map(() => new Uint8Array(N));
   const softStatic: Uint16Array[] = units.map(() => new Uint16Array(N));
   const preStatic: Uint8Array[] = units.map(() => new Uint8Array(N));
+  /** soft preferences of the guidelines, in cost units (negative = preferred) */
+  const prefStatic: Float64Array[] = units.map(() => new Float64Array(N));
   const staticReason: Uint8Array[] = units.map(() => new Uint8Array(N)); // 0 ok, 1 inactive/manual, 2 unavailable, 3 constraint
   for (const u of units) {
     for (let si = 0; si < N; si++) {
@@ -404,10 +484,12 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       }
       staticReason[u.idx][si] = reason;
       elig[u.idx][si] = reason === 0 ? 1 : 0;
-      if (reason === 0) {
+      if (reason === 0 && !u.task.noRestAround && !u.task.concurrent) {
+        // כרמל מוצב until 06:00 is fine the night before going home
         const pre = (ctx.preLeave.get(s.id) ?? []).filter((w) => u.shifts.some((sh) => overlaps(w.from, w.to, sh.start, sh.end))).length;
         preStatic[u.idx][si] = pre;
       }
+      if (reason === 0) prefStatic[u.idx][si] = preferenceOf(u, si);
     }
   }
   /** the platoon whose turn it is (rotation tasks only); the expected one if none can hold it */
@@ -427,8 +509,9 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   // ---------- dynamic state ----------
   const memberUnits: Set<number>[] = soldiers.map(() => new Set());
   const unitRest = (u: Unit, si: number) => requiredRestAfter(u.task, settings, hardMinRest[si]);
-  /** Rest needed between two shifts: none between two light tasks, beyond the soldier's own rest constraint. */
-  const restBetween = (si: number, rest: number, light: boolean, task: Task) => (light && task.light ? hardMinRest[si] : rest);
+  /** Rest needed between two shifts: none between two light tasks or next to a no-rest task (כרמל מוצב), beyond the soldier's own rest constraint. */
+  const restBetween = (si: number, rest: number, x: { light: boolean; noRest: boolean }, task: Task) =>
+    (x.light && task.light) || x.noRest || task.noRestAround ? hardMinRest[si] : rest;
 
   const prevUnits: Set<number>[] = soldiers.map(() => new Set());
   for (const [shiftId, set] of prevByShift) {
@@ -491,6 +574,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       light: !!u.task.light,
       counted: !u.task.noDailyLimit,
       concurrent: !!u.task.concurrent,
+      noRest: !!u.task.noRestAround,
+      night: u.shifts.some((s) => isNightWork(u.task, s.start, s.end, settings)),
     };
   }
 
@@ -501,18 +586,18 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   function fits(si: number, u: Unit, k: number): boolean {
     if (!elig[u.idx][si]) return false;
     if (k >= 0 && !platoonOk(si, u, k)) return false;
-    const check = (x: { from: number; to: number; restAfter: number; crewKey: string | null; light: boolean; concurrent: boolean; taskId: string }) => {
+    const check = (x: { from: number; to: number; restAfter: number; crewKey: string | null; light: boolean; noRest: boolean; concurrent: boolean; taskId: string }) => {
       // a concurrent task and another one: no rest between them; together only inside the post
       if (x.concurrent !== !!u.task.concurrent) return heldAlongside(ctx.tasks.get(x.taskId)!, u.task) || !overlaps(x.from, x.to, u.start, u.end);
       if (x.crewKey && x.crewKey === u.crewKey) return !overlaps(x.from, x.to, u.start, u.end);
-      if (x.to <= u.start) return u.start - x.to >= restBetween(si, x.restAfter, x.light, u.task);
-      if (u.end <= x.from) return x.from - u.end >= restBetween(si, unitRest(u, si), x.light, u.task);
+      if (x.to <= u.start) return u.start - x.to >= restBetween(si, x.restAfter, x, u.task);
+      if (u.end <= x.from) return x.from - u.end >= restBetween(si, unitRest(u, si), x, u.task);
       return false;
     };
     for (const x of fixedItems[si]) if (!check(x)) return false;
     for (const ui of memberUnits[si]) {
       const o = units[ui];
-      if (!check({ from: o.start, to: o.end, restAfter: unitRest(o, si), crewKey: o.crewKey, light: !!o.task.light, concurrent: !!o.task.concurrent, taskId: o.task.id })) return false;
+      if (!check({ from: o.start, to: o.end, restAfter: unitRest(o, si), crewKey: o.crewKey, light: !!o.task.light, noRest: !!o.task.noRestAround, concurrent: !!o.task.concurrent, taskId: o.task.id })) return false;
     }
     for (const c of maxPerDayCons[si]) {
       if (!c.hard) continue;
@@ -583,7 +668,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     // merge same-crew consecutive items; concurrent tasks don't break the rest between the others
     const merged: Item[] = [];
     for (const x of items) {
-      if (x.concurrent) continue;
+      if (x.concurrent || x.noRest) continue; // כרמל מוצב / ק מוצב count as rest
       const last = merged[merged.length - 1];
       if (last && x.crewKey && last.crewKey === x.crewKey) {
         merged[merged.length - 1] = { ...last, to: Math.max(last.to, x.to), inPeriod: last.inPeriod || x.inPeriod };
@@ -599,7 +684,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       if (b.from >= period.to + target) continue;
       const gap = b.from - a.to;
       minGap = Math.min(minGap, gap);
-      if (gap < target) shortfall += ((target - gap) / 60) ** 2;
+      // a short rest before a harder task costs more: the less rested go to the lighter posts
+      if (gap < target) shortfall += ((target - gap) / 60) ** 2 * (ctx.tasks.get(b.taskId)?.difficultyWeight ?? 1);
       for (const c of softMinRest[si]) if (gap < (c.value ?? 0)) soft++;
     }
     let load = 0;
@@ -607,7 +693,11 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     let pre = 0;
     let changes = 0;
     let variety = 0;
+    let pref = 0;
+    let nightsNow = 0;
+    for (const x of items) if (x.inPeriod && x.night) nightsNow++;
     for (const ui of memberUnits[si]) {
+      pref += prefStatic[ui][si];
       variety += recentTask[si].get(units[ui].task.id) ?? 0;
       soft += softStatic[ui][si];
       pre += preStatic[ui][si];
@@ -637,16 +727,19 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
         for (const ui of memberUnits[pi]) if (!inUnit(si, units[ui])) soft++;
       }
     }
-    return { minGap, shortfall, load, soft, pre, changes, variety, over: overtimeOf(items) };
+    const nights = (recentNights[si] + nightsNow) ** 2 - recentNights[si] ** 2;
+    return { minGap, shortfall, load, soft, pre, changes, variety, over: overtimeOf(items), nights, pref };
   }
 
-  const stats: Stats[] = soldiers.map(() => ({ minGap: Infinity, shortfall: 0, load: 0, soft: 0, pre: 0, changes: 0, variety: 0, over: 0 }));
+  const stats: Stats[] = soldiers.map(() => ({ minGap: Infinity, shortfall: 0, load: 0, soft: 0, pre: 0, changes: 0, variety: 0, over: 0, nights: 0, pref: 0 }));
   let sumShort = 0;
   let sumSoft = 0;
   let sumPre = 0;
   let sumChanges = 0;
   let sumVariety = 0;
   let sumOver = 0;
+  let sumNights = 0;
+  let sumPref = 0;
   let sumRate = 0;
   let sumRate2 = 0;
   let poolN = 0;
@@ -665,6 +758,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     sumChanges += sign * st.changes;
     sumVariety += sign * st.variety;
     sumOver += sign * st.over;
+    sumNights += sign * st.nights;
+    sumPref += sign * st.pref;
     if (inPool[si]) {
       const r = rate(si, st);
       sumRate += sign * r;
@@ -698,7 +793,9 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       W.preLeaveRest * sumPre +
       W.continuity * sumChanges +
       W.variety * sumVariety +
-      W.overtime * sumOver
+      W.overtime * sumOver +
+      W.nights * sumNights +
+      sumPref
     );
   }
 
@@ -819,7 +916,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     const prevBonus = prevUnits[si].has(u.idx) ? 2 : 0;
     const dayHours = hoursPerDay(itemsOf(si)).get(u.shifts[0].day) ?? 0;
     const overNow = dailyLimit > 0 ? Math.max(0, dayHours + (u.end - u.start) / 60 - dailyLimit) : 0;
-    return restH * 10 - loadRate * 3 - overNow * 20 - scarce * 4 + prevBonus - preStatic[u.idx][si] * 50 - softStatic[u.idx][si] * 20;
+    return restH * 10 - loadRate * 3 - overNow * 20 - scarce * 4 + prevBonus - preStatic[u.idx][si] * 50 - softStatic[u.idx][si] * 20 - prefStatic[u.idx][si] / 100;
   }
 
   // ---------- local search ----------
@@ -834,7 +931,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   const UNFILLED_START = 3000;
   const touched = new Set<number>();
   const saved = new Map<number, Stats>();
-  const savedAgg = () => ({ sumShort, sumSoft, sumPre, sumChanges, sumVariety, sumOver, sumRate, sumRate2 });
+  const savedAgg = () => ({ sumShort, sumSoft, sumPre, sumChanges, sumVariety, sumOver, sumNights, sumPref, sumRate, sumRate2 });
 
   function touch(si: number) {
     if (si < 0) return;
@@ -889,7 +986,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       } else {
         rollback(mark);
         for (const si of touched) stats[si] = saved.get(si)!;
-        ({ sumShort, sumSoft, sumPre, sumChanges, sumVariety, sumOver, sumRate, sumRate2 } = agg);
+        ({ sumShort, sumSoft, sumPre, sumChanges, sumVariety, sumOver, sumNights, sumPref, sumRate, sumRate2 } = agg);
       }
     }
   }
@@ -1112,9 +1209,9 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
         continue;
       }
       if (x.to <= from) {
-        if (from - x.to < restBetween(si, x.restAfter, x.light, u.task)) return false;
+        if (from - x.to < restBetween(si, x.restAfter, x, u.task)) return false;
       } else if (to <= x.from) {
-        if (x.from - to < restBetween(si, unitRest(u, si), x.light, u.task)) return false;
+        if (x.from - to < restBetween(si, unitRest(u, si), x, u.task)) return false;
       } else return false;
     }
     for (const c of maxPerDayCons[si]) {
@@ -1235,8 +1332,8 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
           overlap = true;
           busyTasks.add(ctx.tasks.get(x.taskId)?.name ?? x.taskId);
         } else if (
-          (x.to <= u.start && u.start - x.to < restBetween(si, x.restAfter, x.light, u.task)) ||
-          (u.end <= x.from && x.from - u.end < restBetween(si, unitRest(u, si), x.light, u.task))
+          (x.to <= u.start && u.start - x.to < restBetween(si, x.restAfter, x, u.task)) ||
+          (u.end <= x.from && x.from - u.end < restBetween(si, unitRest(u, si), x, u.task))
         )
           restHit = true;
       }

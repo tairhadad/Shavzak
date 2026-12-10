@@ -190,7 +190,7 @@ describe('solve — task variety across days', () => {
     expect(r.score.repeats).toBe(0);
   });
 
-  it('keeps a soldier fixed to one task (only_task) on it every day', () => {
+  it('keeps a soldier fixed to one task (only_task) off every other task', () => {
     // one spare soldier: with the cook fixed to gate, 12 would force someone to repeat
     const crew = [...soldiers, ...team(1)];
     const cook = crew[0].id;
@@ -198,7 +198,8 @@ describe('solve — task variety across days', () => {
     const one = dayOne({ constraints, soldiers: crew });
     expect(one.taskOf.get(cook)).toBe('gate');
     const r = solve(input({ soldiers: crew, tasks, constraints, ...one.history }), FAST);
-    expect(tasksToday(r).get(cook)).toBe('gate');
+    // on gate or resting (night balance may give a spare soldier the day), never on another task
+    expect([undefined, 'gate']).toContain(tasksToday(r).get(cook));
     expect(r.score.repeats).toBe(0); // the fixed soldier's repeat is not counted
   });
 });

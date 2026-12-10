@@ -244,3 +244,38 @@ describe('כרמל רכוב: a platoon a day in turn, with a קצין/סמל amo
     expect(v.filter((x) => x.code === 'NO_COMMANDER').map((x) => x.message)).toEqual(['כרמל רכוב 02/12 14:00-14:00: חסר מפקד קצין/סמל']);
   });
 });
+
+describe('guidelines: כרמל מוצב without rest, nights, leaving day', () => {
+  it('כרמל מוצב right after a task that needs rest', () => {
+    const tasks = [
+      task({ id: 'a', name: 'תאנה', shiftDurationMin: 480, firstShiftStart: '06:00', activeWindow: { from: '06:00', to: '14:00' }, restAfterMin: 480 }),
+      task({ id: 'm', name: 'כרמל מוצב', shiftDurationMin: 480, firstShiftStart: '14:00', activeWindow: { from: '14:00', to: '22:00' }, noRestAround: true }),
+    ];
+    const r = solve(input({ soldiers: [soldier({ id: 'x', platoonId: 'pa' })], tasks }), FAST);
+    expect(r.unfilled).toEqual([]);
+    expect(r.violations.filter((v) => v.code === 'REST_TOO_SHORT')).toEqual([]);
+  });
+
+  it('the night goes to whoever did no night lately', () => {
+    const night = task({ id: 'n', name: 'עמדה', shiftDurationMin: 480, firstShiftStart: '22:00', activeWindow: { from: '22:00', to: '06:00' } });
+    const x = soldier({ id: 'x', platoonId: 'pa' });
+    const y = soldier({ id: 'y', platoonId: 'pa' });
+    const historyShifts = generateShifts([night], period.from - 2 * 1440, period.from, settings);
+    // x did both of the last two nights
+    const assignments: Assignment[] = historyShifts.map((s, i) => ({ id: `h${i}`, shiftId: s.id, soldierId: 'x', role: 'soldier', locked: true }));
+    const r = solve(input({ soldiers: [x, y], tasks: [night], historyShifts, assignments }), FAST);
+    expect(r.assignments.map((a) => a.soldierId)).toEqual(['y']);
+  });
+
+  it('on the day of leaving, rather no task in the morning', () => {
+    const morning = task({ id: 'g', name: 'ש.ג.', shiftDurationMin: 240, firstShiftStart: '06:00', activeWindow: { from: '06:00', to: '10:00' } });
+    const x = soldier({ id: 'x', platoonId: 'pa' });
+    const y = soldier({ id: 'y', platoonId: 'pa' });
+    const leave = { id: 'l', soldierId: 'x', kind: 'home' as const, from: period.from + 300, to: period.from + 3 * 1440 };
+    const r = solve(input({ soldiers: [x, y], tasks: [morning], availability: [leave] }), FAST);
+    expect(r.assignments.map((a) => a.soldierId)).toEqual(['y']);
+    // and the other way round
+    const r2 = solve(input({ soldiers: [x, y], tasks: [morning], availability: [{ ...leave, soldierId: 'y' }] }), FAST);
+    expect(r2.assignments.map((a) => a.soldierId)).toEqual(['x']);
+  });
+});
