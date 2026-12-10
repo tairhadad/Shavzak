@@ -133,6 +133,11 @@ export interface Shift {
   end: Minute;
   /** schedule day the shift belongs to (days start at Settings.dayStart) */
   day: DateStr;
+  /**
+   * the rest of a shift that began before this schedule (כרמל רכוב 14:00-14:00 after a day entered
+   * shift by shift): held by the crew that was on it, not by today's turn
+   */
+  carryOver?: boolean;
 }
 
 export type AvailabilityKind = 'home' | 'leave' | 'sick' | 'course' | 'other';

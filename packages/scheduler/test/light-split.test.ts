@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { publicationPeriod } from '../src/period';
 import { withDefaults } from '../src/settings';
-import { generateShifts } from '../src/shifts';
+import { carryInShifts, generateShifts } from '../src/shifts';
 import { solve } from '../src/solve';
 import type { Assignment, Constraint, Platoon, SolveInput, SolveResult, Task } from '../src/types';
 import { validate } from '../src/validate';
@@ -298,5 +298,40 @@ describe('a task of difficulty 0 (כרמל מוצב)', () => {
     const r = solve(input({ soldiers: [soldier({ id: 'x', platoonId: 'pa' }), soldier({ id: 'y', platoonId: 'pa' })], tasks: [t] }), FAST);
     expect(r.unfilled).toEqual([]);
     expect(Number.isFinite(r.score.total)).toBe(true);
+  });
+});
+
+describe('a 24h shift from 14:00 after a day entered shift by shift (read from a file)', () => {
+  const PL = [
+    { id: 'p1', name: 'מ-1', countInAvailability: true },
+    { id: 'p9', name: 'מ-9', countInAvailability: true },
+  ];
+  const carmel = task({ id: 'rk', name: 'כרמל רכוב', shiftDurationMin: 1440, firstShiftStart: '14:00', requiredSoldiers: 2, platoonRotation: ['p1', 'p9'], noDailyLimit: true, restAfterMin: 480 });
+  const soldiers = ['p1', 'p9'].flatMap((p) => [soldier({ id: `${p}a`, platoonId: p }), soldier({ id: `${p}b`, platoonId: p })]);
+  // yesterday as in the file: 14:00-22:00 and 22:00-06:00, held by מ-9
+  const y = period.from - 1440;
+  const historyShifts = [
+    { id: 'rk@y14', taskId: 'rk', start: y + 480, end: y + 960, day: 'y' },
+    { id: 'rk@y22', taskId: 'rk', start: y + 960, end: period.from, day: 'y' },
+  ];
+  const history: Assignment[] = historyShifts.flatMap((s) => ['p9a', 'p9b'].map((id) => ({ id: `${s.id}#${id}`, shiftId: s.id, soldierId: id, role: 'soldier' as const, locked: true })));
+
+  it('the same crew holds 06:00-14:00, the next platoon goes up at 14:00, no rest errors', () => {
+    const carry = carryInShifts([carmel], period.from, settings, { shifts: historyShifts, assignments: history });
+    expect(carry.shifts.map((s) => [s.start - period.from, s.end - period.from])).toEqual([[0, 480]]);
+    expect(carry.assignments.map((a) => a.soldierId)).toEqual(['p9a', 'p9b']);
+    const shifts = [...carry.shifts, ...generateShifts([carmel], period.from, period.to, settings)];
+    const r = solve(input({ soldiers, platoons: PL, tasks: [carmel], shifts, historyShifts, assignments: [...history, ...carry.assignments] }), FAST);
+    expect(r.unfilled).toEqual([]);
+    const who = (start: number) => r.assignments.filter((a) => r.shifts.find((s) => s.id === a.shiftId)!.start === start).map((a) => a.soldierId).sort();
+    expect(who(period.from)).toEqual(['p9a', 'p9b']);
+    expect(who(period.from + 480)).toEqual(['p1a', 'p1b']);
+    expect(r.violations.filter((v) => v.severity !== 'info')).toEqual([]);
+  });
+
+  it('nothing is carried when yesterday already holds the 24h shift', () => {
+    const whole = generateShifts([carmel], y, period.from, settings);
+    const as: Assignment[] = [{ id: 'x', shiftId: whole[0].id, soldierId: 'p9a', role: 'soldier', locked: true }];
+    expect(carryInShifts([carmel], period.from, settings, { shifts: whole, assignments: as }).shifts).toEqual([]);
   });
 });

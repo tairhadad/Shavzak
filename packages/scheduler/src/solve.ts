@@ -219,7 +219,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
       last = { day: sh.day, platoon: top };
     }
     for (const day of period.days) {
-      const g = periodShifts.filter((s) => s.taskId === task.id && s.day === day);
+      const g = periodShifts.filter((s) => s.taskId === task.id && s.day === day && !s.carryOver);
       if (!g.length) continue;
       const step = last ? Math.max(1, Math.round((Date.parse(day) - Date.parse(last.day)) / 86_400_000)) : 0;
       const start = last ? (order.indexOf(last.platoon) + step) % order.length : 0;
@@ -416,7 +416,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   const rotationStarts: Array<{ start: number; platoon: string }> = [];
   for (const [key, t] of turns) {
     const [taskId, day] = key.split('|');
-    const first = periodShifts.filter((s) => s.taskId === taskId && s.day === day).sort((a, b) => a.start - b.start)[0];
+    const first = periodShifts.filter((s) => s.taskId === taskId && s.day === day && !s.carryOver).sort((a, b) => a.start - b.start)[0];
     if (first) rotationStarts.push({ start: first.start, platoon: t.chosen ?? t.expected });
   }
   const lastDay = period.days[period.days.length - 1];
@@ -494,6 +494,7 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
   }
   /** the platoon whose turn it is (rotation tasks only); the expected one if none can hold it */
   function turnPlatoon(u: Unit): string | undefined {
+    if (u.shifts[0].carryOver) return undefined; // still yesterday's turn
     const t = turnOf(u.task, u.shifts[0].day);
     return t ? (t.chosen ?? t.expected) : undefined;
   }

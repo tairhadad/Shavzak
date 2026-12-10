@@ -6,6 +6,7 @@ import {
   addDays,
   assignManually,
   dateToMin,
+  carryInShifts,
   generateShifts,
   publicationPeriod,
   solve,
@@ -160,14 +161,21 @@ export function availabilityIn(data: AppData, from: number, to: number): Availab
 
 // ---------- schedules ----------
 
+/** The period's shifts: the tasks' own, plus the rest of a shift still running from before (see carryInShifts). */
+function periodShifts(data: AppData, period: Period): { shifts: Shift[]; carried: Assignment[] } {
+  const carry = carryInShifts(data.tasks, period.from, data.settings, historyFor(data, period), data.availability);
+  return { shifts: [...carry.shifts, ...generateShifts(data.tasks, period.from, period.to, data.settings)], carried: carry.assignments };
+}
+
 export function getOrCreateSchedule(data: AppData, period: Period): ScheduleRecord {
   const key = periodKey(period);
+  const fresh = data.schedules[key] ? null : periodShifts(data, period);
   return (
     data.schedules[key] ?? {
       key,
       period,
-      shifts: generateShifts(data.tasks, period.from, period.to, data.settings),
-      assignments: [],
+      shifts: fresh!.shifts,
+      assignments: fresh!.carried,
       status: 'draft',
       version: 0,
       updatedAt: Date.now(),
@@ -210,9 +218,11 @@ export function contextFor(data: AppData, rec: ScheduleRecord): { shifts: Shift[
  */
 export function runSolve(data: AppData, period: Period, seed = 1): { data: AppData; result: SolveResult } {
   const rec = getOrCreateSchedule(data, period);
-  const shifts = generateShifts(data.tasks, period.from, period.to, data.settings);
+  const { shifts, carried } = periodShifts(data, period);
   const ids = new Set(shifts.map((s) => s.id));
   const kept = rec.assignments.filter((a) => ids.has(a.shiftId));
+  // the crew carried over from yesterday, unless this schedule already has someone on that shift
+  for (const a of carried) if (!kept.some((k) => k.shiftId === a.shiftId)) kept.push(a);
   const h = historyFor(data, period);
   const f = futureFor(data, period);
   const result = solve(
