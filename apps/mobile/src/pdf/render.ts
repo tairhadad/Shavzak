@@ -95,7 +95,7 @@ function renderDay(data: PrintData, day: string, opts: PrintOptions): string {
   const body = layout.blocks.length
     ? layout.blocks.map((b) => renderBlock(b, layout.units)).join('\n')
     : '<div class="empty">אין שיבוצים ליום זה</div>';
-  const notes = opts.withNotes ? (data.notes ?? []).filter((n) => n.day === day) : [];
+  const notes = opts.withNotes ? [...new Map((data.notes ?? []).filter((n) => n.day === day).map((n) => [n.text, n])).values()] : [];
   const notesHtml = notes.length ? `
 <div class="notes"><b>הערות</b>${notes.map((n) => `<div>${esc(n.text)}</div>`).join('')}</div>` : '';
   return `<section class="page" style="font-size:${font}pt">

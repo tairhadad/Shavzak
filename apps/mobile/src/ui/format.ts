@@ -66,6 +66,21 @@ export const LEVEL_LABELS: Record<number, string> = { 0: 'לוחם', 1: 'מפק�
 
 export const KIND_LABELS: Record<string, string> = { home: 'בבית', leave: 'חופשה', sick: 'גימלים', course: 'קורס', other: 'לא זמין' };
 
+/** Each text once, in first-seen order, with how many times it came (an empty seat per seat → "… (×4)"). */
+export function uniqueTexts<T>(items: T[], text: (x: T) => string): Array<{ item: T; text: string; count: number }> {
+  const out = new Map<string, { item: T; text: string; count: number }>();
+  for (const x of items) {
+    const t = text(x);
+    const e = out.get(t);
+    if (e) e.count++;
+    else out.set(t, { item: x, text: t, count: 1 });
+  }
+  return [...out.values()];
+}
+
+/** " (×4)" for a repeated message, nothing for one. */
+export const timesLabel = (n: number) => (n > 1 ? ` (×${n})` : '');
+
 /** Current local wall-clock time as scheduler minutes (same "as if UTC" model as the solver). */
 export function nowMinute(): number {
   const d = new Date();

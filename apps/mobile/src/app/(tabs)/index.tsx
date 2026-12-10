@@ -17,7 +17,7 @@ import { periodKey } from '@/data/model';
 import { contextFor, getOrCreateSchedule, publish, runSolve, sortedTasks } from '@/data/ops';
 import { useData, useUpdate } from '@/data/store';
 import { confirm, notify } from '@/ui/confirm';
-import { dayLabel, fullName, partLabel, platoonColor, rangeLabel, shortDayLabel, todayStr } from '@/ui/format';
+import { dayLabel, fullName, partLabel, platoonColor, rangeLabel, shortDayLabel, timesLabel, todayStr, uniqueTexts } from '@/ui/format';
 import { Badge, Button, Card, Chip, Empty, Muted, Row, Text } from '@/ui/kit';
 import { colors, space } from '@/ui/theme';
 
@@ -220,25 +220,35 @@ export default function BoardScreen() {
 
 function Issues({ violations, unfilled, notes }: { violations: Violation[]; unfilled: string[]; notes: ScheduleNote[] }) {
   const order = { error: 0, warning: 1, info: 2 } as const;
-  const sorted = [...violations].sort((a, b) => order[a.severity] - order[b.severity]);
-  if (!sorted.length && !unfilled.length && !notes.length) return <Muted>אין בעיות 👍</Muted>;
+  // the same message once, with a count (an empty seat is reported per seat)
+  const empty = uniqueTexts(unfilled, (u) => u);
+  const shown = new Set(empty.map((u) => u.text));
+  const sorted = uniqueTexts(
+    [...violations].sort((a, b) => order[a.severity] - order[b.severity]),
+    (v) => v.message,
+  ).filter((v) => !shown.has(v.text));
+  const uniqueNotes = uniqueTexts(notes, (n) => n.text);
+  if (!sorted.length && !empty.length && !uniqueNotes.length) return <Muted>אין בעיות 👍</Muted>;
   return (
     <View style={{ gap: 4 }}>
-      {unfilled.map((u) => (
-        <Text key={u} style={{ fontSize: 13, color: colors.danger }}>
-          • {u}
+      {empty.map((u) => (
+        <Text key={u.text} style={{ fontSize: 13, color: colors.danger }}>
+          • {u.text}
+          {timesLabel(u.count)}
         </Text>
       ))}
-      {sorted.slice(0, 60).map((v, i) => (
-        <Text key={`${v.code}-${i}`} style={{ fontSize: 13, color: v.severity === 'error' ? colors.danger : v.severity === 'warning' ? colors.warn : colors.muted }}>
-          • {v.message}
+      {sorted.slice(0, 60).map(({ item: v, text, count }) => (
+        <Text key={text} style={{ fontSize: 13, color: v.severity === 'error' ? colors.danger : v.severity === 'warning' ? colors.warn : colors.muted }}>
+          • {text}
+          {timesLabel(count)}
         </Text>
       ))}
       {sorted.length > 60 ? <Muted>ועוד {sorted.length - 60}…</Muted> : null}
-      {notes.length ? <Text style={{ fontSize: 13, fontWeight: '600', marginTop: 4 }}>הערות (יודפסו בשבצ״ק)</Text> : null}
-      {notes.map((n, i) => (
-        <Text key={`n-${i}`} style={{ fontSize: 13 }}>
+      {uniqueNotes.length ? <Text style={{ fontSize: 13, fontWeight: '600', marginTop: 4 }}>הערות (יודפסו בשבצ״ק)</Text> : null}
+      {uniqueNotes.map((n) => (
+        <Text key={n.text} style={{ fontSize: 13 }}>
           • {n.text}
+          {timesLabel(n.count)}
         </Text>
       ))}
     </View>
