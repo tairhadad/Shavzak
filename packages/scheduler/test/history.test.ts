@@ -102,6 +102,7 @@ describe.skipIf(!HAS_031226)('past schedule — 03/12 from the real PDF', async 
     const errs = next.violations.filter((v) => v.severity === "error" && !["UNDERSTAFFED", "NO_COMMANDER"].includes(v.code));
     expect(errs).toEqual([]);
     // organic shifts and the daily-hours limit leave less room for rotating posts
-    expect(next.score.repeats).toBeLessThanOrEqual(4);
+    // (5 since the restore keeps the memberships right: the score had been missing a repeat)
+    expect(next.score.repeats).toBeLessThanOrEqual(5);
   });
 });

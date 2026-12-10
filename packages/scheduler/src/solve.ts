@@ -992,13 +992,13 @@ export function solve(input: SolveInput, options: SolveOptions = {}): SolveResul
     }
   }
 
-  // restore best
-  for (const u of units) {
-    for (let k = 0; k < u.seats.length; k++) {
-      const si = bestOcc[u.idx][k];
-      if (u.occ[k] !== si) setSeat(u.idx, k, si);
-    }
-  }
+  // restore best: free the changed seats first, then seat them, so a soldier is never in two seats
+  // of one unit on the way (that would drop the unit from his memberships when one is freed)
+  for (const u of units) for (let k = 0; k < u.seats.length; k++) if (u.occ[k] !== bestOcc[u.idx][k] && u.occ[k] >= 0) setSeat(u.idx, k, -1);
+  for (const u of units) for (let k = 0; k < u.seats.length; k++) if (u.occ[k] !== bestOcc[u.idx][k]) setSeat(u.idx, k, bestOcc[u.idx][k]);
+  // and rebuild the memberships from the seats, to be sure
+  for (const m of memberUnits) m.clear();
+  for (const u of units) for (const si of u.occ) if (si >= 0) memberUnits[si].add(u.idx);
   journal = [];
   for (let i = 0; i < N; i++) refresh(i);
 

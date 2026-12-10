@@ -335,3 +335,37 @@ describe('a 24h shift from 14:00 after a day entered shift by shift (read from a
     expect(carryInShifts([carmel], period.from, settings, { shifts: whole, assignments: as }).shifts).toEqual([]);
   });
 });
+
+describe('no soldier twice in one shift', () => {
+  it('validate reports it', () => {
+    const t = task({ id: 'g', name: 'ש.ג.', shiftDurationMin: 240, requiredSoldiers: 2 });
+    const shifts = generateShifts([t], period.from, period.to, settings);
+    const as: Assignment[] = [
+      { id: '1', shiftId: shifts[0].id, soldierId: 'x', role: 'soldier', locked: true },
+      { id: '2', shiftId: shifts[0].id, soldierId: 'x', role: 'soldier', locked: true, to: shifts[0].start + 120 },
+    ];
+    const v = validate({ ...data({}), soldiers: [soldier({ id: 'x', platoonId: 'pa' })], tasks: [t] }, shifts, as);
+    expect(v.filter((x) => x.code === 'DOUBLE_BOOKED').length).toBe(1);
+  });
+
+  it('the solver never seats a soldier twice in one shift, splits included (many seeds)', () => {
+    const PL = ['p1', 'p2'].map((id) => ({ id, name: id, countInAvailability: true }));
+    const tasks = [
+      task({ id: 'rk', name: 'כרמל', shiftDurationMin: 1440, firstShiftStart: '14:00', requiredSoldiers: 6, splittable: true, noDailyLimit: true }),
+      task({ id: 'g', name: 'ש.ג.', shiftDurationMin: 240, requiredSoldiers: 1 }),
+    ];
+    const soldiers = Array.from({ length: 14 }, (_, i) => soldier({ id: `s${i}`, platoonId: i % 2 ? 'p2' : 'p1' }));
+    // a few on base only part of the day, so whole seats are scarce and splits happen
+    const availability = soldiers.slice(0, 6).map((s, i) => ({ id: `a${i}`, soldierId: s.id, kind: 'other' as const, from: period.from + 600 + i * 120, to: period.from + 900 + i * 120 }));
+    for (let seed = 1; seed <= 25; seed++) {
+      const r = solve(input({ soldiers, platoons: PL, tasks, availability }), { seed, maxIterations: 4000, timeLimitMs: 2000 });
+      const seen = new Set<string>();
+      for (const a of r.assignments) {
+        const key = `${a.shiftId}|${a.soldierId}|${a.from ?? ''}`;
+        expect(seen.has(key), `seed ${seed}: ${key}`).toBe(false);
+        seen.add(key);
+      }
+      expect(r.violations.filter((v) => v.code === 'DOUBLE_BOOKED'), `seed ${seed}`).toEqual([]);
+    }
+  });
+});
